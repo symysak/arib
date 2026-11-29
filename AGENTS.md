@@ -18,8 +18,8 @@ See `LEGAL.md`. Do not add features that publish or share received content, keep
 
 ## License
 
-- (c) 2026 symysak. No license is granted beyond that notice.
-- `third_party/` contains third-party distributions under their own terms. Notices for those, and
+- The code in this repository is under the MIT License (`LICENSE`, (c) 2026 symysak).
+- `third_party/` contains third-party distributions under their own terms and is not MIT. Notices for those, and
   for Go and `github.com/coder/websocket` (both compiled into the binaries), are in
   `THIRD_PARTY_NOTICES.md`.
 

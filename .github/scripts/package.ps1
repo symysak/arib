@@ -49,7 +49,7 @@ try {
 
     Copy-Item -LiteralPath 'readme.md' -Destination (Join-Path $Pkg 'readme.md')
 
-    foreach ($f in 'THIRD_PARTY_NOTICES.md', 'LEGAL.md') {
+    foreach ($f in 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'LEGAL.md') {
         $src = $f
         if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { $src = Join-Path 'scripts\public_assets' $f }
         if (-not (Test-Path -LiteralPath $src -PathType Leaf)) { throw "同梱するファイルが無い: $f" }

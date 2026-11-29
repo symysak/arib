@@ -112,10 +112,11 @@ logs/<バイナリ名>/
 
 ## ライセンス
 
-(c) 2026 symysak
+MIT License（`LICENSE`）。(c) 2026 symysak
 
-`third_party/` の ITU-T G.722.1 参照実装など第三者のものは、それぞれの条件に従う。実行ファイルに
+`third_party/` の ITU-T G.722.1 参照実装など第三者のものは MIT の対象外で、それぞれの条件に従う。実行ファイルに
 組み込まれている Go と WebSocket ライブラリの表示も含めて `THIRD_PARTY_NOTICES.md` にまとめてある。
+MIT License が許諾するのは作者の著作権だけで、規格書や音声符号の特許など第三者の権利は許諾しない。
 
 ## 作成方法と限界
 

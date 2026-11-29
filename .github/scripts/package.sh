@@ -42,7 +42,7 @@ done
 
 cp readme.md "$PKG/readme.md"
 
-for f in THIRD_PARTY_NOTICES.md LEGAL.md; do
+for f in LICENSE THIRD_PARTY_NOTICES.md LEGAL.md; do
     src="$f"
     [ -f "$src" ] || src="scripts/public_assets/$f"
     [ -f "$src" ] || { echo "同梱するものが無い: $f" >&2; exit 1; }
