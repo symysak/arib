@@ -250,6 +250,7 @@ func (d *Decoder) resetAssemblers() {
 
 func (d *Decoder) ResetSync() {
 	d.locked = false
+	d.demod.SetTracking(false)
 	d.syms, d.base = nil, 0
 	d.misses, d.sfPos = 0, -1
 	d.lastSW, d.kindCand = nil, nil
@@ -421,9 +422,13 @@ func (d *Decoder) run() []Frame {
 				}
 				sw2, _ := l1.MatchSyncWord(d.hardBits(p+l1.FrameSymbols, 32), syncMaxErrConfirm)
 				if sw2 == nil || sw2.Kind != sw.Kind || sw2.Uplink != sw.Uplink {
-					continue
-				}
-				if verify {
+					if !(e == 0 && d.a1Possible() && d.a1RICHAt(p).OK) {
+						continue
+					}
+					if d.edition == l1.EditionAuto {
+						d.edition = l1.EditionA1
+					}
+				} else if verify {
 					ok, a1 := d.richVerified(p)
 					if !ok {
 						continue
@@ -433,6 +438,7 @@ func (d *Decoder) run() []Frame {
 					}
 				}
 				d.locked, d.nextSW, d.lastSW, d.misses = true, p, sw, 0
+				d.demod.SetTracking(true)
 				d.huntSyms = 0
 				d.sfPos = -1
 				d.sacchBuf, d.rchBuf, d.facchPrev, d.facchWait, d.facchExtra = nil, nil, nil, false, false
@@ -492,6 +498,8 @@ func (d *Decoder) run() []Frame {
 				d.huntSyms = 0
 				d.Stats.SyncLoss++
 				d.sfPos = -1
+				d.demod.SetTracking(false)
+				d.demod.Rearm()
 				keep := int(start - d.base)
 				if keep > 0 && keep <= len(d.syms) {
 					d.syms = d.syms[keep:]

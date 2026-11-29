@@ -13,6 +13,7 @@ const (
 	rrcSpan = 6
 	timingWindow = 128
 	timingGain = 0.3
+	timingGainAcq = 1.0
 	coarseSamples = 4800
 	coarseRangeHz = 4000.0
 	coarseStepHz = 250.0
@@ -89,6 +90,9 @@ type Demod struct {
 	coarseHot   int
 	coarseLast  int
 	coarseEvals int
+	pwrAcc float64
+	pwrN   int
+	tracking bool
 
 	coarseX, coarseY []complex128
 	coarseBits       []uint8
@@ -134,18 +138,79 @@ func (d *Demod) Process(x []complex64) []Symbol {
 	}
 	if !d.coarseDone {
 		d.coarseBuf = append(d.coarseBuf, y...)
+		var syms []Symbol
 		for !d.coarseDone && len(d.coarseBuf) >= coarseSamples {
-			if d.coarseWanted(d.coarseBuf[:coarseSamples]) {
+			win := d.coarseBuf[:coarseSamples]
+			if d.coarseWanted(windowPower(win)) {
 				d.coarseLast = d.coarseWin
 				d.coarseEvals++
-				d.coarseAcquire(d.coarseBuf[:coarseSamples])
+				if hz, ok := d.coarseAcquire(win); ok {
+					rotate(d.coarseBuf, hz/FsSym)
+				}
 			}
 			d.coarseWin++
-			d.coarseBuf = append(d.coarseBuf[:0], d.coarseBuf[coarseSamples:]...)
+			n := coarseSamples
+			if d.coarseDone {
+				n = len(d.coarseBuf)
+			}
+			syms = append(syms, d.matched(d.coarseBuf[:n])...)
+			d.coarseBuf = append(d.coarseBuf[:0], d.coarseBuf[n:]...)
 		}
-		if d.coarseDone {
-			d.coarseBuf = nil
+		return syms
+	}
+	d.coarsePower(y)
+	return d.matched(y)
+}
+
+func windowPower(win []complex64) float64 {
+	var p float64
+	for _, v := range win {
+		p += float64(real(v))*float64(real(v)) + float64(imag(v))*float64(imag(v))
+	}
+	return p / float64(len(win))
+}
+
+func rotate(x []complex64, cyc float64) {
+	n := len(x)
+	st := cmplx.Exp(complex(0, -2*math.Pi*cyc))
+	ph := cmplx.Exp(complex(0, 2*math.Pi*cyc*float64(n)))
+	for i := range x {
+		x[i] = complex64(complex128(x[i]) * ph)
+		ph *= st
+		if i&1023 == 1023 {
+			ph /= complex(cmplx.Abs(ph), 0)
 		}
+	}
+}
+
+func (d *Demod) coarsePower(y []complex64) {
+	for _, v := range y {
+		d.pwrAcc += float64(real(v))*float64(real(v)) + float64(imag(v))*float64(imag(v))
+		d.pwrN++
+		if d.pwrN == coarseSamples {
+			d.coarseWanted(d.pwrAcc / coarseSamples)
+			d.coarseWin++
+			d.pwrAcc, d.pwrN = 0, 0
+		}
+	}
+}
+
+func (d *Demod) Rearm() {
+	if !d.coarseDone {
+		return
+	}
+	d.coarseDone = false
+	d.coarseHot = 0
+	d.coarseLast = d.coarseWin
+	d.coarseBuf = d.coarseBuf[:0]
+	d.pwrAcc, d.pwrN = 0, 0
+}
+
+func (d *Demod) SetTracking(on bool) { d.tracking = on }
+
+func (d *Demod) matched(y []complex64) []Symbol {
+	if len(y) == 0 {
+		return nil
 	}
 	in := append(d.mfIn[:0], d.hist...)
 	in = append(in, y...)
@@ -243,7 +308,11 @@ func (d *Demod) updateLoops() {
 		cur := math.Mod(d.nextPos, SamplesPerSymbol)
 		e := tau - cur
 		e = math.Mod(e+SamplesPerSymbol*2.5, SamplesPerSymbol) - SamplesPerSymbol/2
-		d.nextPos += timingGain * e
+		g := timingGainAcq
+		if d.tracking {
+			g = timingGain
+		}
+		d.nextPos += g * e
 	}
 	d.tAcc, d.tN = 0, 0
 	if d.q4n > 0 && cmplx.Abs(d.q4) > 0.3*float64(d.q4n) {
@@ -263,12 +332,7 @@ func (d *Demod) updateLoops() {
 	d.magAcc, d.magN = 0, 0
 }
 
-func (d *Demod) coarseWanted(win []complex64) bool {
-	var p float64
-	for _, v := range win {
-		p += float64(real(v))*float64(real(v)) + float64(imag(v))*float64(imag(v))
-	}
-	p /= float64(len(win))
+func (d *Demod) coarseWanted(p float64) bool {
 	w := d.coarseWin
 	var want bool
 	switch {
@@ -292,7 +356,7 @@ func (d *Demod) coarseWanted(win []complex64) bool {
 	return want
 }
 
-func (d *Demod) coarseAcquire(buf []complex64) {
+func (d *Demod) coarseAcquire(buf []complex64) (float64, bool) {
 	if d.coarseX == nil {
 		d.coarseX = make([]complex128, coarseFFT)
 		d.coarseY = make([]complex128, coarseFFT)
@@ -307,6 +371,9 @@ func (d *Demod) coarseAcquire(buf []complex64) {
 	best, bestM, bestV := 0.0, -1.0, 0
 	for i := -n; i <= n; i++ {
 		f := float64(i) * coarseStepHz
+		if math.Abs(d.coarseHz+f) > coarseRangeHz+1 {
+			continue
+		}
 		m, bits := d.coarseEval(X, f, len(buf))
 		if d.cfg.CoarseCheck == nil {
 			if m > bestM {
@@ -320,14 +387,18 @@ func (d *Demod) coarseAcquire(buf []complex64) {
 		}
 	}
 	if d.cfg.CoarseCheck != nil && bestV <= 0 {
-		return
+		return 0, false
 	}
 	if d.cfg.CoarseCheck == nil && bestM < coarseMinScore {
-		return
+		return 0, false
 	}
 	d.coarseDone = true
-	d.coarseHz = best
-	d.nco.step -= 2 * math.Pi * d.coarseHz / d.cfg.SampleRate
+	if math.Abs(best) <= coarseStepHz {
+		return 0, false
+	}
+	d.coarseHz += best
+	d.nco.step -= 2 * math.Pi * best / d.cfg.SampleRate
+	return best, true
 }
 
 func (d *Demod) coarseEval(X []complex128, f float64, n int) (float64, []uint8) {

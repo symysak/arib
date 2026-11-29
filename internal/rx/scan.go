@@ -197,7 +197,7 @@ func (e *Engine) scanStep(ss []*station, now float64) []*station {
 	}
 	evicted := 0
 	for _, off := range e.det.Candidates() {
-		if taken[e.blocked.key(off)] || e.blocked.blockedNow(off) || nearStation(ss, (e.cfg.CenterHz+off)/1e6, e.std.Grid()/4) {
+		if taken[e.blocked.key(off)] || e.blocked.blockedNow(off) || nearStation(ss, (e.cfg.CenterHz+off)/1e6, sameCarrierHz(e.std.Grid())) {
 			continue
 		}
 		if e.claimed != nil && e.claimed((e.cfg.CenterHz+off)/1e6) {
@@ -234,6 +234,8 @@ func nearStation(ss []*station, mhz, tolHz float64) bool {
 	}
 	return false
 }
+
+func sameCarrierHz(grid float64) float64 { return grid / 2 }
 
 func (e *Engine) alignNominal(ss []*station) []*station {
 	var out []*station

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"math"
 	"net/http"
 	"sort"
 	"strings"
@@ -192,7 +193,7 @@ type T61Mon struct {
 	codec string
 }
 
-func NewT61(e Env, prep func(*watch.Config) t61.Extension, observe func(dec.Frame) Evidence) *T61Mon {
+func NewT61(e Env, prep func(*watch.Config) t61.Extension, newObserve func() func(dec.Frame) Evidence) *T61Mon {
 	l := e.Live
 	sc := l.Scan
 	cfg := watch.Config{
@@ -206,24 +207,45 @@ func NewT61(e Env, prep func(*watch.Config) t61.Extension, observe func(dec.Fram
 		ext = prep(&cfg)
 	}
 	m := &T61Mon{}
-	var last Evidence
-	var lmu sync.Mutex
+	var (
+		lmu     sync.Mutex
+		last    Evidence
+		observe func(dec.Frame) Evidence
+		evMHz   float64
+	)
+	fresh := func() {
+		last = Evidence{}
+		observe = nil
+		if newObserve != nil {
+			observe = newObserve()
+		}
+		m.mu.Lock()
+		m.codec = ""
+		m.mu.Unlock()
+	}
+	fresh()
 	onFrame := func(_ float64, f dec.Frame) {
 		if c := t61.BearerCodec(f); c != "" {
 			m.mu.Lock()
 			m.codec = c
 			m.mu.Unlock()
 		}
+		lmu.Lock()
 		if observe != nil {
-			ev := observe(f)
-			lmu.Lock()
-			last = ev
-			lmu.Unlock()
+			last = observe(f)
 		}
+		lmu.Unlock()
 	}
 	m.ev = func() Evidence {
+		mhz := m.stationMHz()
 		lmu.Lock()
 		defer lmu.Unlock()
+		if mhz != 0 && evMHz != 0 && math.Abs(mhz-evMHz) > 1e-4 {
+			fresh()
+		}
+		if mhz != 0 {
+			evMHz = mhz
+		}
 		return last
 	}
 	tc := t61.Config{Source: e.Source, Watch: cfg, Ext: ext, OnFrame: onFrame}
@@ -235,6 +257,17 @@ func NewT61(e Env, prep func(*watch.Config) t61.Extension, observe func(dec.Fram
 	p := t61.New(tc)
 	m.s = t61.NewServer(p)
 	return m
+}
+
+func (m *T61Mon) stationMHz() float64 {
+	w := m.s.Pipeline().Engine()
+	if w == nil {
+		return 0
+	}
+	for _, c := range w.Status().Channels {
+		return c.MHz
+	}
+	return 0
 }
 
 func (m *T61Mon) Handler() http.Handler         { return m.s.Handler() }

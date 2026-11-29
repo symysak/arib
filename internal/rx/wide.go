@@ -148,7 +148,7 @@ func (w *Wide) bandsText() string {
 
 func (w *Wide) claimedBy(i int, mhz float64) bool {
 	for j, in := range w.ins {
-		if j != i && nearStation(in.ss, mhz, w.std.Grid()/4) {
+		if j != i && nearStation(in.ss, mhz, sameCarrierHz(w.std.Grid())) {
 			return true
 		}
 	}
