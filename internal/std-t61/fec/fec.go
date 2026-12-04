@@ -332,6 +332,85 @@ func (b Block) Encode(info []uint8) []uint8 {
 	return Interleave(ConvEncode(seq), b.Rows, b.Cols())
 }
 
+func (b Block) crcOK(dec []uint8) bool {
+	info := dec[:b.Info]
+	crc := dec[b.Info : b.Info+b.CRCBits]
+	if b.CRCBits == 6 {
+		return uint8(BitsToUint(crc)) == CRC6(info)
+	}
+	return uint16(BitsToUint(crc)) == CRC16(info)
+}
+
+const ListSize = 8
+
+type Path struct {
+	Bits   []uint8
+	Metric float64
+}
+
+func ListViterbiDecode(soft []float32, l int) []Path {
+	n := len(soft) / 2
+	const S = 1 << (ConvK - 1)
+	const ninf = -1e30
+	type ent struct {
+		m    float64
+		ps   uint8
+		pr   uint8
+		in   uint8
+		live bool
+	}
+	cur := make([][]ent, S)
+	for s := range cur {
+		cur[s] = make([]ent, l)
+	}
+	cur[0][0] = ent{live: true}
+	hist := make([][][]ent, n)
+	cand := make([]ent, 0, 2*l)
+	for i := 0; i < n; i++ {
+		r1, r2 := float64(soft[2*i]), float64(soft[2*i+1])
+		nxt := make([][]ent, S)
+		for ns := 0; ns < S; ns++ {
+			cand = cand[:0]
+			b := uint8(ns & 1)
+			for _, ps := range [2]int{ns >> 1, ns>>1 | S/2} {
+				o := vitOut[ps][b]
+				bm := float64(o[0])*r1 + float64(o[1])*r2
+				for r, e := range cur[ps] {
+					if e.live {
+						cand = append(cand, ent{m: e.m + bm, ps: uint8(ps), pr: uint8(r), in: b, live: true})
+					}
+				}
+			}
+			for a := 1; a < len(cand); a++ {
+				for c := a; c > 0 && cand[c].m > cand[c-1].m; c-- {
+					cand[c], cand[c-1] = cand[c-1], cand[c]
+				}
+			}
+			row := make([]ent, l)
+			copy(row, cand[:min(l, len(cand))])
+			nxt[ns] = row
+		}
+		hist[i] = nxt
+		cur = nxt
+	}
+	var out []Path
+	for r := 0; r < l; r++ {
+		e := cur[0][r]
+		if !e.live {
+			break
+		}
+		bits := make([]uint8, n)
+		s, rk := 0, r
+		for i := n - 1; i >= 0; i-- {
+			x := hist[i][s][rk]
+			bits[i] = x.in
+			s, rk = int(x.ps), int(x.pr)
+		}
+		out = append(out, Path{Bits: bits, Metric: e.m})
+	}
+	return out
+}
+
 type Result struct {
 	Info   []uint8
 	CRCOK  bool
@@ -339,20 +418,24 @@ type Result struct {
 	Corrected int
 }
 
-func (b Block) Decode(soft []float32) Result {
+func (b Block) Decode(soft []float32) Result { return b.DecodeList(soft, 1) }
+
+func (b Block) DecodeList(soft []float32, l int) Result {
 	if len(soft) != b.Coded() {
 		panic("fec: 符号ビット数が違う")
 	}
 	y := DeinterleaveSoft(soft, b.Rows, b.Cols())
 	dec, metric := ViterbiDecode(y)
-	info := dec[:b.Info]
-	crc := dec[b.Info : b.Info+b.CRCBits]
-	var ok bool
-	if b.CRCBits == 6 {
-		ok = uint8(BitsToUint(crc)) == CRC6(info)
-	} else {
-		ok = uint16(BitsToUint(crc)) == CRC16(info)
+	ok := b.crcOK(dec)
+	if !ok && b.CRCBits == 16 && l > 1 {
+		for _, p := range ListViterbiDecode(y, l)[1:] {
+			if b.crcOK(p.Bits) {
+				dec, metric, ok = p.Bits, p.Metric, true
+				break
+			}
+		}
 	}
+	info := dec[:b.Info]
 	reenc := ConvEncode(dec)
 	corr := 0
 	for i := range reenc {

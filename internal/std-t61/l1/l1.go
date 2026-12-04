@@ -2,6 +2,7 @@ package l1
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 
@@ -146,6 +147,21 @@ type RICH struct {
 	S, F, M, D, CC uint8
 	User           uint16
 	SF, SM, SD uint8
+	Held bool
+}
+
+func RICHHoldGap(soft []float32, raw uint32, best float64) (gap, meanAbs float64) {
+	code := fec.BlockRICH.Encode(fec.UintToBits(uint64(raw), 17))
+	var m, a float64
+	for i, c := range code {
+		v := float64(soft[i])
+		if c != 0 {
+			v = -v
+		}
+		m += v
+		a += math.Abs(float64(soft[i]))
+	}
+	return best - m, a / float64(len(code))
 }
 
 func DecodeRICH(soft []float32) RICH {
@@ -346,13 +362,13 @@ func UpControlSecond(r RICH) (second, ok bool) {
 	return false, false
 }
 
-func DecodeControlUp(frame []float32, init int, second bool) ControlUnit {
+func DecodeControlUp(frame []float32, init int, second bool, list ...int) ControlUnit {
 	code := fec.DescrambleSoft(upControlCode(frame, second), init)
 	blk, n := fec.BlockPCCUp1, 64
 	if second {
 		blk, n = fec.BlockPCCUp2, 96
 	}
-	r := blk.Decode(code)
+	r := blk.DecodeList(code, listOf(list))
 	return ControlUnit{OK: r.CRCOK, Metric: r.Metric, Corrected: r.Corrected, Uplink: true, Second: second,
 		W: decodeW(r.Info[0:8]), Data: r.Info[8 : 8+n], N: uint8(fec.BitsToUint(r.Info[8+n : 8+n+7]))}
 }
@@ -404,11 +420,11 @@ func (u ControlUnit) EText() string {
 	return s
 }
 
-func DecodeControlDown(frame []float32) ControlUnit {
+func DecodeControlDown(frame []float32, list ...int) ControlUnit {
 	code := make([]float32, 0, 272)
 	code = append(code, frame[FieldAStart:FieldAEnd]...)
 	code = append(code, frame[PCCDataStart:FrameEnd]...)
-	r := fec.BlockPCCDown.Decode(code)
+	r := fec.BlockPCCDown.DecodeList(code, listOf(list))
 	u := ControlUnit{OK: r.CRCOK, Metric: r.Metric, Corrected: r.Corrected}
 	u.W = decodeW(r.Info[0:8])
 	u.Data = r.Info[8:96]
@@ -447,8 +463,8 @@ type SACCHUnit struct {
 	N uint8
 }
 
-func DecodeSACCH(code []float32) SACCHUnit {
-	r := fec.BlockSACCH.Decode(code)
+func DecodeSACCH(code []float32, list ...int) SACCHUnit {
+	r := fec.BlockSACCH.DecodeList(code, listOf(list))
 	return SACCHUnit{OK: r.CRCOK, Metric: r.Metric, Corrected: r.Corrected, W: decodeW(r.Info[0:8]), Data: r.Info[8:56],
 		N: uint8(fec.BitsToUint(r.Info[56:59]))}
 }
@@ -553,8 +569,8 @@ func FACCHBits(frame []float32, parity int) []float32 {
 	return out
 }
 
-func DecodeFACCH(code []float32) FACCHUnit {
-	r := fec.BlockFACCH.Decode(code)
+func DecodeFACCH(code []float32, list ...int) FACCHUnit {
+	r := fec.BlockFACCH.DecodeList(code, listOf(list))
 	return FACCHUnit{OK: r.CRCOK, Metric: r.Metric, Corrected: r.Corrected, W: decodeW(r.Info[0:8]), Data: r.Info[8:104],
 		N: uint8(fec.BitsToUint(r.Info[104:107]))}
 }
@@ -651,4 +667,11 @@ func HexOctets(b []uint8) string {
 		fmt.Fprintf(&sb, "%02X", v)
 	}
 	return sb.String()
+}
+
+func listOf(list []int) int {
+	if len(list) == 0 || list[0] < 1 {
+		return 1
+	}
+	return list[0]
 }

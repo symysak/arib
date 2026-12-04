@@ -22,6 +22,7 @@ const (
 	syncVerifyFrames = 3
 	syncVerifyNeed   = 2
 	syncFallbackSymbols = 2 * int64(dsp.SymbolRate)
+	rearmHuntSymbols = 2 * int64(dsp.SymbolRate)
 )
 
 type Config struct {
@@ -112,10 +113,14 @@ type Decoder struct {
 	kindCand *l1.SyncWord
 	misses   int
 	huntSyms int64
-	frameNo  int64
-	sfPos    int
-	edition  l1.Edition
-	edVote   int
+	richLast   uint32
+	richLastOK bool
+	richLastNo int64
+	rearmSyms int64
+	frameNo   int64
+	sfPos     int
+	edition   l1.Edition
+	edVote    int
 	a1Vote    int
 	scramble  int
 	sacchBuf  []float32
@@ -152,10 +157,13 @@ type Stats struct {
 	A1Frames, A1Voice int
 	SBUnits, SBOK     int
 	SyncLoss          int
+	SoftAcquire int
 	Realign            int
 	SWCount            map[string]int
 	L2Frames, L2Errors int
 	L3Messages         int
+	RICHHeld int
+	ListRecovered int
 	Combined int
 }
 
@@ -418,10 +426,16 @@ func (d *Decoder) run() []Frame {
 				}
 				sw, e := l1.MatchSyncWord(bits, syncMaxErrAcquire)
 				if sw == nil {
-					continue
-				}
-				sw2, _ := l1.MatchSyncWord(d.hardBits(p+l1.FrameSymbols, 32), syncMaxErrConfirm)
-				if sw2 == nil || sw2.Kind != sw.Kind || sw2.Uplink != sw.Uplink {
+					if sw = d.softAcquire(p); sw == nil {
+						continue
+					}
+					if ok, a1 := d.richVerified(p); !ok {
+						continue
+					} else if a1 && d.edition == l1.EditionAuto {
+						d.edition = l1.EditionA1
+					}
+					d.Stats.SoftAcquire++
+				} else if sw2, _ := l1.MatchSyncWord(d.hardBits(p+l1.FrameSymbols, 32), syncMaxErrConfirm); sw2 == nil || sw2.Kind != sw.Kind || sw2.Uplink != sw.Uplink {
 					if !(e == 0 && d.a1Possible() && d.a1RICHAt(p).OK) {
 						continue
 					}
@@ -439,7 +453,9 @@ func (d *Decoder) run() []Frame {
 				}
 				d.locked, d.nextSW, d.lastSW, d.misses = true, p, sw, 0
 				d.demod.SetTracking(true)
-				d.huntSyms = 0
+				d.demod.SetConfirmed(true)
+				d.huntSyms, d.rearmSyms = 0, 0
+				d.richLastOK = false
 				d.sfPos = -1
 				d.sacchBuf, d.rchBuf, d.facchPrev, d.facchWait, d.facchExtra = nil, nil, nil, false, false
 				d.nv2Prev, d.nv2PrevM3 = nil, false
@@ -451,6 +467,11 @@ func (d *Decoder) run() []Frame {
 			if !found {
 				if last >= first {
 					d.huntSyms += last - first + 1
+					d.rearmSyms += last - first + 1
+					if d.rearmSyms >= rearmHuntSymbols {
+						d.demod.Rearm()
+						d.rearmSyms = 0
+					}
 				}
 				keep := len(d.syms) - (swOffsetSymbols + 16 + 1 + syncVerifyFrames*l1.FrameSymbols)
 				if keep > 0 {
@@ -508,9 +529,13 @@ func (d *Decoder) run() []Frame {
 				continue
 			}
 			sw, e, fly = d.lastSW, -1, true
+			if d.misses >= flyAcqMisses {
+				d.demod.SetTracking(false)
+			}
 		} else {
 			d.misses = 0
 			d.lastSW = sw
+			d.demod.SetTracking(true)
 		}
 		frames = append(frames, d.decodeFrame(start, sw, e, fly))
 		d.nextSW += l1.FrameSymbols
@@ -520,6 +545,63 @@ func (d *Decoder) run() []Frame {
 			d.base = start
 		}
 	}
+}
+
+const flyAcqMisses = 2
+
+const (
+	richHoldBits   = 2.0
+	richHoldFrames = 50
+)
+
+const (
+	syncSoftZ1 = 2.5
+	syncSoftZ  = 4.5
+)
+
+func (d *Decoder) softWordZ(p int64, want *l1.SyncWord) (*l1.SyncWord, float64) {
+	i := int(p - d.base)
+	if i < 0 || i+10 > len(d.syms) {
+		return nil, 0
+	}
+	var v [20]float32
+	for k, s := range d.syms[i : i+10] {
+		x, y := s.Soft()
+		a := float32(math.Hypot(float64(x), float64(y)))
+		if a == 0 {
+			continue
+		}
+		v[2*k], v[2*k+1] = x/a, y/a
+	}
+	var best *l1.SyncWord
+	bestZ := math.Inf(-1)
+	for k := range l1.SyncWords {
+		w := &l1.SyncWords[k]
+		if want != nil && (w.Kind != want.Kind || w.Uplink != want.Uplink) {
+			continue
+		}
+		sg := &coarseSigns[k]
+		var acc float32
+		for j := 0; j < 20; j++ {
+			acc += v[j] * sg[j]
+		}
+		if z := float64(acc) / (math.Sqrt2 / 2 * math.Sqrt(20)); z > bestZ {
+			best, bestZ = w, z
+		}
+	}
+	return best, bestZ
+}
+
+func (d *Decoder) softAcquire(p int64) *l1.SyncWord {
+	w1, z1 := d.softWordZ(p, nil)
+	if w1 == nil || z1 < syncSoftZ1 {
+		return nil
+	}
+	_, z2 := d.softWordZ(p+l1.FrameSymbols, w1)
+	if (z1+z2)/math.Sqrt2 < syncSoftZ {
+		return nil
+	}
+	return w1
 }
 
 const realignHalf = l1.FrameSymbols / 2
@@ -571,6 +653,7 @@ func (d *Decoder) decodeFrame(start int64, sw *l1.SyncWord, swErr int, fly bool)
 	}
 	d.frameNo++
 	d.Stats.Frames++
+	d.demod.SetConfirmed(!fly && swErr <= 1)
 	if fly {
 		d.Stats.Flywheel++
 	} else {
@@ -589,8 +672,19 @@ func (d *Decoder) decodeFrame(start int64, sw *l1.SyncWord, swErr int, fly bool)
 		return f
 	}
 	f.RICH = l1.DecodeRICH(soft[l1.RIStart:l1.RIEnd])
+	if !f.RICH.OK && !fly && d.richLastOK && d.frameNo-d.richLastNo <= richHoldFrames {
+		if gap, a := l1.RICHHoldGap(soft[l1.RIStart:l1.RIEnd], d.richLast, f.RICH.Metric); gap <= richHoldBits*2*a {
+			f.RICH = l1.RICHFromRaw(d.richLast)
+			f.RICH.Held = true
+			d.Stats.RICHHeld++
+		}
+	}
 	if f.RICH.OK {
 		d.Stats.RICHOK++
+		if !f.RICH.Held {
+			d.richLast, d.richLastOK = f.RICH.Raw, true
+		}
+		d.richLastNo = d.frameNo
 	}
 	d.voteEdition(sw, f.RICH)
 	if d.a1Possible() && d.edition == l1.EditionAuto && !fly {
@@ -616,6 +710,12 @@ func (d *Decoder) decodeFrame(start int64, sw *l1.SyncWord, swErr int, fly bool)
 			return u.OK, l1.IsFiller(u.OK, u.Corrected, l1.AllZero(u.Data))
 		})
 		u := l1.DecodeControlDown(cd)
+		if !u.OK && !l1.AllZero(u.Data) {
+			if v := l1.DecodeControlDown(cd, fec.ListSize); v.OK {
+				u = v
+				d.Stats.ListRecovered++
+			}
+		}
 		f.Control = &u
 		d.Stats.ControlUnits++
 		if u.OK {
@@ -915,6 +1015,12 @@ func (d *Decoder) decodeService(f *Frame, ds []float32) {
 						return u.OK, l1.IsFiller(u.OK, u.Corrected, l1.AllZero(u.Data))
 					})
 					u := l1.DecodeSACCH(cd)
+					if !u.OK && !l1.AllZero(u.Data) {
+						if v := l1.DecodeSACCH(cd, fec.ListSize); v.OK {
+							u = v
+							d.Stats.ListRecovered++
+						}
+					}
 					f.SACCH = &u
 					sacchFill := l1.IsFiller(u.OK, u.Corrected, l1.AllZero(u.Data))
 					d.Stats.SACCHUnits++
@@ -956,6 +1062,12 @@ func (d *Decoder) decodeService(f *Frame, ds []float32) {
 				return u.OK, l1.IsFiller(u.OK, u.Corrected, l1.AllZero(u.Data))
 			})
 			u := l1.DecodeFACCH(cd)
+			if !u.OK && !l1.AllZero(u.Data) {
+				if v := l1.DecodeFACCH(cd, fec.ListSize); v.OK {
+					u = v
+					d.Stats.ListRecovered++
+				}
+			}
 			f.FACCH = &u
 			facchFill := l1.IsFiller(u.OK, u.Corrected, l1.AllZero(u.Data))
 			d.Stats.FACCHUnits++

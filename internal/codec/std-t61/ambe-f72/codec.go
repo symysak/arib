@@ -68,6 +68,7 @@ type slot struct {
 
 type pendV struct {
 	tch1 []uint8
+	soft []float32
 	lost int
 }
 
@@ -123,9 +124,13 @@ func (v *Voice) Transport(f voice.Frame) (voice.Unit, bool, error) {
 		return voice.Unit{}, false, nil
 	}
 	tch1 := append([]uint8(nil), f.Bits...)
+	var soft []float32
+	if len(f.Soft) == len(f.Bits) {
+		soft = append([]float32(nil), f.Soft...)
+	}
 	if v.wc < 0 {
 		v.learn(tch1)
-		v.pend = append(v.pend, pendV{tch1, lost})
+		v.pend = append(v.pend, pendV{tch1, soft, lost})
 		if over := len(v.pend) - maxPending; over > 0 {
 			v.pend = v.pend[over:]
 		}
@@ -138,12 +143,12 @@ func (v *Voice) Transport(f voice.Frame) (voice.Unit, bool, error) {
 		var slots []slot
 		chk := voice.Check{Valid: true, OK: true}
 		for _, p := range pend {
-			slots = append(slots, v.slots(p.tch1, p.lost, &chk)...)
+			slots = append(slots, v.slots(p.tch1, p.soft, p.lost, &chk)...)
 		}
 		return v.unit(slots, chk), true, nil
 	}
 	chk := voice.Check{Valid: true, OK: true}
-	return v.unit(v.slots(tch1, lost, &chk), chk), true, nil
+	return v.unit(v.slots(tch1, soft, lost, &chk), chk), true, nil
 }
 
 func (v *Voice) learn(tch1 []uint8) {
@@ -164,15 +169,30 @@ func (v *Voice) decide() {
 	}
 }
 
-func (v *Voice) slots(tch1 []uint8, lost int, chk *voice.Check) []slot {
+func (v *Voice) slots(tch1 []uint8, soft []float32, lost int, chk *voice.Check) []slot {
 	out := make([]slot, lost, lost+scpca1f72.FramesPerV)
 	for i := range out {
 		out[i].lost = true
 	}
 	fs, _ := scpca1f72.Split(tch1, v.wc)
-	for _, f := range fs {
+	var m []uint8
+	if soft != nil {
+		m = scpca1f72.Mask(v.wc)
+	}
+	for k, f := range fs {
 		if !ambe.Valid3600(f) {
 			chk.OK = false
+		}
+		if soft != nil {
+			var sv [ambe.Bits3600]float32
+			for j := range sv {
+				i := k*ambe.Bits3600 + j
+				sv[j] = soft[i]
+				if m[i] != 0 {
+					sv[j] = -sv[j]
+				}
+			}
+			f, _, _ = ambe.SoftFix3600(sv)
 		}
 		out = append(out, slot{f: f})
 	}

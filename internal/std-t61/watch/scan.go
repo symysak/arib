@@ -29,7 +29,7 @@ const (
 	scanDupSlots = 0.7
 )
 
-const scanSNRdB = 6
+const scanSNRdB = 3
 
 func newScanner(fs, centerHz, snrDB float64) *scanner {
 	if snrDB <= 0 {

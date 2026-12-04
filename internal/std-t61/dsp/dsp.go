@@ -12,8 +12,13 @@ const (
 	RollOff = 0.2
 	rrcSpan = 6
 	timingWindow = 128
+	timingWindowAcq = 32
+	timingAcqDecay  = 0.5
 	timingGain = 0.3
 	timingGainAcq = 1.0
+	ddGain = 0.25
+	cfoAgree = 60.0 / SymbolRate
+	cfoMaxCycles = 0.125
 	coarseSamples = 4800
 	coarseRangeHz = 4000.0
 	coarseStepHz = 250.0
@@ -30,7 +35,7 @@ const (
 type Config struct {
 	SampleRate float64
 	OffsetHz float64
-	CoarseCheck func(bits []uint8) int
+	CoarseCheck func(soft []float32) int
 }
 
 type Symbol struct {
@@ -71,8 +76,12 @@ type Demod struct {
 	prev    complex128
 	havePrv bool
 
-	q4        complex128
-	q4n       int
+	q4  complex128
+	q4n int
+	q4Prev   float64
+	q4PrevOK bool
+	ddAcc     complex128
+	ddN       int
 	cfoRot    complex128
 	cfoCycles float64
 	magAcc    float64
@@ -80,6 +89,8 @@ type Demod struct {
 	magScale  float64
 	tAcc complex128
 	tN   int
+	tAvg complex128
+	cN int
 	phErrAcc float64
 	phErrN   int
 	coarseBuf  []complex64
@@ -93,9 +104,10 @@ type Demod struct {
 	pwrAcc float64
 	pwrN   int
 	tracking bool
+	confirmed bool
 
 	coarseX, coarseY []complex128
-	coarseBits       []uint8
+	coarseSoft       []float32
 	mfIn, mfOut      []complex64
 }
 
@@ -208,6 +220,8 @@ func (d *Demod) Rearm() {
 
 func (d *Demod) SetTracking(on bool) { d.tracking = on }
 
+func (d *Demod) SetConfirmed(on bool) { d.confirmed = on }
+
 func (d *Demod) matched(y []complex64) []Symbol {
 	if len(y) == 0 {
 		return nil
@@ -283,6 +297,17 @@ func (d *Demod) drain() []Symbol {
 				d.magN++
 			}
 			diff = diff * d.cfoRot / complex(d.magScale, 0)
+			if d.tracking && d.confirmed {
+				re, im := 1.0, 1.0
+				if real(diff) < 0 {
+					re = -1
+				}
+				if imag(diff) < 0 {
+					im = -1
+				}
+				d.ddAcc += diff * complex(re, -im)
+				d.ddN++
+			}
 			sym := Symbol{Index: d.symIdx, Diff: complex64(diff)}
 			d.phErrAcc += math.Abs(sym.PhaseError())
 			d.phErrN++
@@ -290,7 +315,15 @@ func (d *Demod) drain() []Symbol {
 			d.symIdx++
 		}
 		d.prev, d.havePrv = s, true
-		if d.tN >= timingWindow {
+		d.cN++
+		tw := timingWindow
+		if !d.tracking {
+			tw = timingWindowAcq
+		}
+		if d.tN >= tw {
+			d.updateTiming()
+		}
+		if d.cN >= timingWindow {
 			d.updateLoops()
 		}
 	}
@@ -302,9 +335,16 @@ func (d *Demod) drain() []Symbol {
 	return syms
 }
 
-func (d *Demod) updateLoops() {
-	if d.tN > 0 && cmplx.Abs(d.tAcc) > 0 {
-		tau := -cmplx.Phase(d.tAcc) / (2 * math.Pi) * SamplesPerSymbol
+func (d *Demod) updateTiming() {
+	acc := d.tAcc
+	if d.tracking {
+		d.tAvg = 0
+	} else {
+		d.tAvg = d.tAvg*complex(timingAcqDecay, 0) + d.tAcc
+		acc = d.tAvg
+	}
+	if d.tN > 0 && cmplx.Abs(acc) > 0 {
+		tau := -cmplx.Phase(acc) / (2 * math.Pi) * SamplesPerSymbol
 		cur := math.Mod(d.nextPos, SamplesPerSymbol)
 		e := tau - cur
 		e = math.Mod(e+SamplesPerSymbol*2.5, SamplesPerSymbol) - SamplesPerSymbol/2
@@ -315,14 +355,30 @@ func (d *Demod) updateLoops() {
 		d.nextPos += g * e
 	}
 	d.tAcc, d.tN = 0, 0
-	if d.q4n > 0 && cmplx.Abs(d.q4) > 0.3*float64(d.q4n) {
+}
+
+func (d *Demod) updateLoops() {
+	d.cN = 0
+	if d.tracking && d.confirmed && d.ddN > 0 {
+		if d.ddAcc != 0 {
+			d.cfoCycles += ddGain * cmplx.Phase(d.ddAcc) / (2 * math.Pi)
+			d.cfoCycles = math.Max(-cfoMaxCycles, math.Min(cfoMaxCycles, d.cfoCycles))
+			d.cfoRot = cmplx.Exp(complex(0, -2*math.Pi*d.cfoCycles))
+		}
+	} else if d.q4n > 0 && cmplx.Abs(d.q4) > 0.3*float64(d.q4n) {
 		ph := cmplx.Phase(d.q4) - math.Pi
 		ph = math.Mod(ph+3*math.Pi, 2*math.Pi) - math.Pi
 		cyc := ph / 4 / (2 * math.Pi)
-		d.cfoCycles = cyc
-		d.cfoRot = cmplx.Exp(complex(0, -2*math.Pi*d.cfoCycles))
+		if d.q4PrevOK && math.Abs(cyc-d.q4Prev) <= cfoAgree {
+			d.cfoCycles = cyc
+			d.cfoRot = cmplx.Exp(complex(0, -2*math.Pi*d.cfoCycles))
+		}
+		d.q4Prev, d.q4PrevOK = cyc, true
+	} else {
+		d.q4PrevOK = false
 	}
 	d.q4, d.q4n = 0, 0
+	d.ddAcc, d.ddN = 0, 0
 	if d.magN > 0 {
 		d.magScale = d.magAcc / float64(d.magN)
 		if d.magScale <= 0 {
@@ -374,14 +430,14 @@ func (d *Demod) coarseAcquire(buf []complex64) (float64, bool) {
 		if math.Abs(d.coarseHz+f) > coarseRangeHz+1 {
 			continue
 		}
-		m, bits := d.coarseEval(X, f, len(buf))
+		m, soft := d.coarseEval(X, f, len(buf))
 		if d.cfg.CoarseCheck == nil {
 			if m > bestM {
 				best, bestM = f, m
 			}
 			continue
 		}
-		v := d.cfg.CoarseCheck(bits)
+		v := d.cfg.CoarseCheck(soft)
 		if v > bestV || (v == bestV && v > 0 && m > bestM) {
 			best, bestM, bestV = f, m, v
 		}
@@ -401,7 +457,7 @@ func (d *Demod) coarseAcquire(buf []complex64) (float64, bool) {
 	return best, true
 }
 
-func (d *Demod) coarseEval(X []complex128, f float64, n int) (float64, []uint8) {
+func (d *Demod) coarseEval(X []complex128, f float64, n int) (float64, []float32) {
 	N := len(X)
 	k := int(math.Round(f / (FsSym / float64(N))))
 	Y := d.coarseY
@@ -444,14 +500,13 @@ func (d *Demod) coarseEval(X []complex128, f float64, n int) (float64, []uint8) 
 	if d.cfg.CoarseCheck == nil {
 		return bestM, nil
 	}
-	bits := d.coarseBits[:0]
-	defer func() { d.coarseBits = bits[:0] }()
+	soft := d.coarseSoft[:0]
+	defer func() { d.coarseSoft = soft[:0] }()
 	for i := bestPh + SamplesPerSymbol; i < n; i += SamplesPerSymbol {
 		z := y[i] * cmplx.Conj(y[i-SamplesPerSymbol])
-		x, yb := Symbol{Diff: complex64(z)}.Bits()
-		bits = append(bits, x, yb)
+		soft = append(soft, float32(imag(z)), float32(real(z)))
 	}
-	return bestM, bits
+	return bestM, soft
 }
 
 func rrcResponse(n int, fs float64) []float64 {
