@@ -9,10 +9,11 @@ import (
 
 	"github.com/symysak/arib/internal/rec"
 	"github.com/symysak/arib/internal/rx"
-	"github.com/symysak/arib/internal/std-t115/qpsknarrow/amrwbp"
 	"github.com/symysak/arib/internal/std-t115/qpsknarrow/control"
 	dec "github.com/symysak/arib/internal/std-t115/qpsknarrow/decoder"
 	"github.com/symysak/arib/internal/std-t115/qpsknarrow/dsp"
+	"github.com/symysak/arib/internal/std-t115/qpsknarrow/voice"
+	"github.com/symysak/arib/internal/vocoder/amrwbplus"
 )
 
 const (
@@ -42,8 +43,8 @@ type Channel struct {
 
 	d        *dec.Decoder
 	ddc      *recDDC
-	asm      amrwbp.Assembler
-	warmSFs  [][]amrwbp.Frame
+	asm      voice.Assembler
+	warmSFs  [][]amrwbplus.Frame
 	started  time.Time
 	lastPub  time.Time
 	startPos int64
@@ -62,7 +63,7 @@ type Channel struct {
 	current    *BroadcastInfo
 	bcSig      sigAcc
 	level      *float64
-	pendSFs    [][]amrwbp.Frame
+	pendSFs    [][]amrwbplus.Frame
 	pcm        []int16
 
 	lastActivity float64
@@ -577,12 +578,12 @@ func (c *Channel) closeBroadcast(tsec float64, reason string) {
 	c.mu.Unlock()
 
 	if len(pcm) > 0 {
-		cur.VoiceSeconds = float64(len(pcm)) / float64(amrwbp.OutputRate)
+		cur.VoiceSeconds = float64(len(pcm)) / float64(amrwbplus.OutputRate)
 	}
 	if cur.Base != "" {
 		if len(pcm) > 0 {
 			p := rec.Path(cur.Base, rec.Audio)
-			if err := writeAudio(p, pcm, amrwbp.OutputRate); err != nil {
+			if err := writeAudio(p, pcm, amrwbplus.OutputRate); err != nil {
 				c.logf(tsec, "error", "record", "通報 #%d の音声を書けない: %v", cur.ID, err)
 			} else {
 				cur.AudioURL = fileURL("audio", c.std.cfg.LogDir, p)
@@ -671,7 +672,7 @@ func (c *Channel) flushAudio(force bool) {
 			return
 		}
 		n := min(len(c.pendSFs), batchSFs)
-		batch := append([][]amrwbp.Frame(nil), c.pendSFs[:n]...)
+		batch := append([][]amrwbplus.Frame(nil), c.pendSFs[:n]...)
 		c.pendSFs = append(c.pendSFs[:0], c.pendSFs[n:]...)
 		curID := 0
 		if c.current != nil {
@@ -679,27 +680,27 @@ func (c *Channel) flushAudio(force bool) {
 		}
 		c.mu.Unlock()
 
-		if !amrwbp.Available() {
+		if !amrwbplus.Available() {
 			continue
 		}
 		warm := c.warmSFs
-		full := append(append([][]amrwbp.Frame(nil), warm...), batch...)
-		pcm, err := amrwbp.Decode(full)
+		full := append(append([][]amrwbplus.Frame(nil), warm...), batch...)
+		pcm, err := amrwbplus.Decode(voice.Format, full)
 		if err != nil {
 			c.logf(c.procSec(), "error", "record", "音声復号に失敗: %v", err)
 			return
 		}
-		drop := min(len(warm)*int(0.160*float64(amrwbp.OutputRate)), len(pcm))
+		drop := min(len(warm)*int(0.160*float64(amrwbplus.OutputRate)), len(pcm))
 		out := pcm[drop:]
-		c.warmSFs = append([][]amrwbp.Frame(nil), batch[max(0, len(batch)-warmUpSFs):]...)
+		c.warmSFs = append([][]amrwbplus.Frame(nil), batch[max(0, len(batch)-warmUpSFs):]...)
 
 		c.mu.Lock()
-		c.quality.AudioSec += float64(len(out)) / float64(amrwbp.OutputRate)
+		c.quality.AudioSec += float64(len(out)) / float64(amrwbplus.OutputRate)
 		if curID > 0 && c.current != nil && c.current.ID == curID {
 			c.pcm = append(c.pcm, out...)
 		}
 		c.mu.Unlock()
-		c.sink.Audio(curID, out, amrwbp.OutputRate)
+		c.sink.Audio(curID, out, amrwbplus.OutputRate)
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 	"github.com/symysak/arib/internal/credit"
 	"github.com/symysak/arib/internal/std-t86/decoder"
 	"github.com/symysak/arib/internal/std-t86/fec"
-	"github.com/symysak/arib/internal/std-t86/g7221"
+	"github.com/symysak/arib/internal/std-t86/scodec"
 	"github.com/symysak/arib/internal/std-t86/server"
 )
 
@@ -91,7 +91,7 @@ func Live(ctx context.Context, prog string, argv []string, stderr io.Writer) int
 	ec.PreS = server.IQPrerollS
 	ec.LogOut = stderr
 
-	if err := g7221.Available(true); err != nil {
+	if err := scodec.SepDecodeAvailable(); err != nil {
 		fmt.Fprintf(stderr, "注意: %v\n（制御チャネルの受信は可能です。音声デコードのみ失敗します）\n", err)
 	}
 	seedDesc := "seed=自動"

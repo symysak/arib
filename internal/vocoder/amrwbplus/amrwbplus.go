@@ -1,4 +1,4 @@
-package amrwbp
+package amrwbplus
 
 import (
 	"encoding/binary"
@@ -13,14 +13,15 @@ import (
 )
 
 const (
-	FrameType = 17
-	ISFIndex = 1
-	FrameBytes = 30
 	FramesPerSuperframe = 4
 	OutputRate = 16000
-	RadioFrameSec = 0.080
-	MaxGapFrames = 63
 )
+
+type Format struct {
+	FrameType int
+	ISFIndex int
+	FrameBytes int
+}
 
 type Frame struct {
 	Payload []byte
@@ -28,94 +29,17 @@ type Frame struct {
 	Lost bool
 }
 
-type Assembler struct {
-	pending []Frame
-	out     [][]Frame
-	dropped int
-
-	lastT    float64
-	lastSN   int
-	haveLast bool
-	filled   int
-	capped   int
-}
-
-func (a *Assembler) Push(tSec float64, sn int, voice []byte) {
-	if a.haveLast {
-		miss := int(math.Round((tSec-a.lastT)/RadioFrameSec)) - 1
-		if miss > 0 {
-			if miss > MaxGapFrames {
-				a.capped += miss - MaxGapFrames
-				miss = MaxGapFrames
-			}
-			s := a.lastSN
-			for i := 0; i < miss; i++ {
-				s = 1 - s
-				a.push1(s, nil)
-				a.filled++
-			}
-		}
-	}
-	a.lastT = tSec
-	a.lastSN = sn
-	a.haveLast = true
-	a.push1(sn, voice)
-}
-
-func (a *Assembler) push1(sn int, voice []byte) {
-	mk := func(idx, tfi int) Frame {
-		f := Frame{TFI: tfi}
-		lo, hi := idx*FrameBytes, (idx+1)*FrameBytes
-		if len(voice) >= hi {
-			f.Payload = voice[lo:hi]
-		} else {
-			f.Lost = true
-			f.Payload = make([]byte, FrameBytes)
-		}
-		return f
-	}
-	switch sn {
-	case 0:
-		if len(a.pending) > 0 {
-			a.dropped++
-		}
-		a.pending = []Frame{mk(0, 0), mk(1, 1)}
-	case 1:
-		if len(a.pending) != 2 {
-			a.dropped++
-			return
-		}
-		sf := append(a.pending, mk(0, 2), mk(1, 3))
-		a.out = append(a.out, sf)
-		a.pending = nil
-	}
-}
-
-func (a *Assembler) PushLost(sn int) { a.push1(sn, nil) }
-
-func (a *Assembler) Filled() int { return a.filled }
-
-func (a *Assembler) Capped() int { return a.capped }
-
-func (a *Assembler) Superframes() [][]Frame {
-	out := a.out
-	a.out = nil
-	return out
-}
-
-func (a *Assembler) Dropped() int { return a.dropped }
-
-func RawStream(superframes [][]Frame) (raw []byte, fer []int) {
+func RawStream(f Format, superframes [][]Frame) (raw []byte, fer []int) {
 	for _, sf := range superframes {
-		for _, f := range sf {
-			raw = append(raw, byte(FrameType&0x7F))
-			raw = append(raw, byte(f.TFI<<6)|byte(ISFIndex&0x1F))
-			p := f.Payload
-			if len(p) < FrameBytes {
-				p = append(append([]byte{}, p...), make([]byte, FrameBytes-len(p))...)
+		for _, fr := range sf {
+			raw = append(raw, byte(f.FrameType&0x7F))
+			raw = append(raw, byte(fr.TFI<<6)|byte(f.ISFIndex&0x1F))
+			p := fr.Payload
+			if len(p) < f.FrameBytes {
+				p = append(append([]byte{}, p...), make([]byte, f.FrameBytes-len(p))...)
 			}
-			raw = append(raw, p[:FrameBytes]...)
-			if f.Lost {
+			raw = append(raw, p[:f.FrameBytes]...)
+			if fr.Lost {
 				fer = append(fer, 1)
 			} else {
 				fer = append(fer, 0)
@@ -139,7 +63,7 @@ func Available() bool {
 	return err == nil
 }
 
-func Decode(superframes [][]Frame) ([]int16, error) {
+func Decode(f Format, superframes [][]Frame) ([]int16, error) {
 	if len(superframes) == 0 {
 		return nil, nil
 	}
@@ -147,7 +71,7 @@ func Decode(superframes [][]Frame) ([]int16, error) {
 	if err != nil {
 		return nil, err
 	}
-	raw, fer := RawStream(superframes)
+	raw, fer := RawStream(f, superframes)
 
 	dir, err := os.MkdirTemp("", "amrwbp")
 	if err != nil {

@@ -17,8 +17,8 @@ import (
 	"github.com/symysak/arib/internal/credit"
 	"github.com/symysak/arib/internal/iqsrc"
 	"github.com/symysak/arib/internal/rx"
-	"github.com/symysak/arib/internal/std-t115/qpsknarrow/amrwbp"
 	"github.com/symysak/arib/internal/std-t115/qpsknarrow/dsp"
+	"github.com/symysak/arib/internal/vocoder/amrwbplus"
 	"github.com/symysak/arib/internal/webui"
 )
 
@@ -86,7 +86,7 @@ func NewMonitor(cfg Config) *Monitor {
 		System:     "ARIB STD-T115 QPSK ナロー方式（Volume 2, 7.5kHz 間隔）",
 		SymbolRate: dsp.SymbolRate, FrameBits: dsp.FrameBits, RollOff: dsp.RollOff,
 		SW1Hex: dsp.SW1Hex, SW3Hex: dsp.SW3Hex,
-		AudioAvailable: amrwbp.Available(), AudioRate: amrwbp.OutputRate,
+		AudioAvailable: amrwbplus.Available(), AudioRate: amrwbplus.OutputRate,
 	}
 	ec := rx.Config{
 		Source: cfg.Source, SampleRate: cfg.SampleRate, Format: cfg.Format,

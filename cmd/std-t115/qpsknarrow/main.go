@@ -11,10 +11,11 @@ import (
 
 	"github.com/symysak/arib/internal/credit"
 	"github.com/symysak/arib/internal/iqsrc"
-	"github.com/symysak/arib/internal/std-t115/qpsknarrow/amrwbp"
 	dec "github.com/symysak/arib/internal/std-t115/qpsknarrow/decoder"
 	"github.com/symysak/arib/internal/std-t115/qpsknarrow/dsp"
 	"github.com/symysak/arib/internal/std-t115/qpsknarrow/municipality"
+	"github.com/symysak/arib/internal/std-t115/qpsknarrow/voice"
+	"github.com/symysak/arib/internal/vocoder/amrwbplus"
 )
 
 func main() {
@@ -160,8 +161,8 @@ func run(path string, o runOpts) int {
 
 	var nSB0, nSC, nCRC, nTCH, nTCHOK int
 	msgCount := map[string]int{}
-	var asm amrwbp.Assembler
-	var superframes [][]amrwbp.Frame
+	var asm voice.Assembler
+	var superframes [][]amrwbplus.Frame
 	report := func(frames []dec.Frame) {
 		for _, f := range frames {
 			switch f.Kind {
@@ -291,22 +292,22 @@ func run(path string, o runOpts) int {
 	return 0
 }
 
-func writeVoice(path string, sf [][]amrwbp.Frame) error {
+func writeVoice(path string, sf [][]amrwbplus.Frame) error {
 	if len(sf) == 0 {
 		return fmt.Errorf("音声フレームがありません")
 	}
-	if !amrwbp.Available() {
+	if !amrwbplus.Available() {
 		return fmt.Errorf("AMR-WB+ デコーダが未ビルドです（bash scripts/std-t115/build_amrwbplus.sh）")
 	}
-	pcm, err := amrwbp.Decode(sf)
+	pcm, err := amrwbplus.Decode(voice.Format, sf)
 	if err != nil {
 		return err
 	}
-	if err := writeWav16(path, pcm, amrwbp.OutputRate); err != nil {
+	if err := writeWav16(path, pcm, amrwbplus.OutputRate); err != nil {
 		return err
 	}
 	fmt.Printf("音声を書き出しました: %s（%.1f 秒, %d 標本, RMS %.0f）\n",
-		path, float64(len(pcm))/float64(amrwbp.OutputRate), len(pcm), amrwbp.RMS(pcm))
+		path, float64(len(pcm))/float64(amrwbplus.OutputRate), len(pcm), amrwbplus.RMS(pcm))
 	return nil
 }
 

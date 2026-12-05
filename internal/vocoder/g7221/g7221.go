@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 const (
@@ -15,26 +14,24 @@ const (
 	SampleRate = 16000
 )
 
+const EnvDir = "STDT86_G7221_DIR"
+
 var spec = extbin.Spec{
-	EnvVar:  "STDT86_G7221_DIR",
+	EnvVar:  EnvDir,
 	Dir:     "g7221",
 	UsePATH: true,
 	Hint: "`bash scripts/std-t86/build_g7221.sh`" +
 		"（Windows は `pwsh scripts/std-t86/build_g7221.ps1`）を実行してください",
 }
 
-func binaryPath(name string) (string, error) {
+func Find(name string) (string, error) {
 	s := spec
 	s.Name = name
 	return s.Find()
 }
 
-func Available(scodec bool) error {
-	name := "g7221_decode"
-	if scodec {
-		name = "g7221_sep_decode"
-	}
-	_, err := binaryPath(name)
+func Available() error {
+	_, err := Find("g7221_decode")
 	return err
 }
 
@@ -58,7 +55,11 @@ func FramesToPacked(frames [][]uint8) ([]byte, error) {
 	return out, nil
 }
 
-func Decode(frames [][]uint8, scodec bool) ([]float32, error) {
+func Decode(frames [][]uint8) ([]float32, error) {
+	return DecodeWith("g7221_decode", nil, frames)
+}
+
+func DecodeWith(name string, env []string, frames [][]uint8) ([]float32, error) {
 	if len(frames) == 0 {
 		return nil, nil
 	}
@@ -66,16 +67,12 @@ func Decode(frames [][]uint8, scodec bool) ([]float32, error) {
 	if err != nil {
 		return nil, err
 	}
-	name := "g7221_decode"
-	if scodec {
-		name = "g7221_sep_decode"
-	}
-	bin, err := binaryPath(name)
+	bin, err := Find(name)
 	if err != nil {
 		return nil, err
 	}
 
-	dir, err := os.MkdirTemp("", "std-t86-g7221-")
+	dir, err := os.MkdirTemp("", "g7221-")
 	if err != nil {
 		return nil, err
 	}
@@ -88,10 +85,7 @@ func Decode(frames [][]uint8, scodec bool) ([]float32, error) {
 
 	cmd := exec.Command(bin, "0", bitPath, pcmPath,
 		fmt.Sprint(SampleRate), "7000")
-	cmd.Env = os.Environ()
-	if scodec {
-		cmd.Env = append(cmd.Env, "STDT86_SCODEC=1")
-	}
+	cmd.Env = append(os.Environ(), env...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("%s の実行に失敗: %w (%s)", name, err, trim(out))
 	}
@@ -107,81 +101,16 @@ func Decode(frames [][]uint8, scodec bool) ([]float32, error) {
 	return pcm, nil
 }
 
-func AdaptiveMultiplex(frames [][]uint8) ([][]uint8, error) {
-	if len(frames) == 0 {
-		return nil, nil
-	}
-	packed, err := FramesToPacked(frames)
-	if err != nil {
-		return nil, err
-	}
-	bin, err := binaryPath("g7221_sep_decode")
-	if err != nil {
-		return nil, err
-	}
-
-	dir, err := os.MkdirTemp("", "std-t86-g7221-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	bitPath := filepath.Join(dir, "in.bit")
-	pcmPath := filepath.Join(dir, "out.pcm")
-	muxPath := filepath.Join(dir, "mux.txt")
-	if err := os.WriteFile(bitPath, packed, 0o644); err != nil {
-		return nil, err
-	}
-
-	cmd := exec.Command(bin, "0", bitPath, pcmPath,
-		fmt.Sprint(SampleRate), "7000")
-	cmd.Env = append(os.Environ(), "STDT86_SCODEC=2", "STDT86_MUX_OUT="+muxPath)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("g7221_sep_decode の実行に失敗: %w (%s)", err, trim(out))
-	}
-
-	raw, err := os.ReadFile(muxPath)
-	if err != nil {
-		return nil, err
-	}
-	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
-	if len(lines) != len(frames) {
-		return nil, fmt.Errorf("適応多重化の出力フレーム数が不正: %d != %d",
-			len(lines), len(frames))
-	}
-	mi := make([][]uint8, len(lines))
-	for i, ln := range lines {
-		ln = strings.TrimRight(ln, "\r")
-		if len(ln) != BitsPerFrame16k {
-			return nil, fmt.Errorf("適応多重化の出力長が不正: フレーム %d は %d bit（%d 必要）",
-				i, len(ln), BitsPerFrame16k)
-		}
-		bits := make([]uint8, BitsPerFrame16k)
-		for k := 0; k < BitsPerFrame16k; k++ {
-			switch ln[k] {
-			case '0':
-				bits[k] = 0
-			case '1':
-				bits[k] = 1
-			default:
-				return nil, fmt.Errorf("適応多重化の出力に 0/1 以外の文字: フレーム %d 位置 %d (%q)",
-					i, k, string(ln[k]))
-			}
-		}
-		mi[i] = bits
-	}
-	return mi, nil
-}
-
 func Encode(pcm []float32) ([][]uint8, error) {
 	if len(pcm) == 0 {
 		return nil, nil
 	}
-	bin, err := binaryPath("g7221_encode")
+	bin, err := Find("g7221_encode")
 	if err != nil {
 		return nil, err
 	}
 
-	dir, err := os.MkdirTemp("", "std-t86-g7221-")
+	dir, err := os.MkdirTemp("", "g7221-")
 	if err != nil {
 		return nil, err
 	}
