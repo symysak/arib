@@ -103,7 +103,7 @@ const (
 	scanAvg           = 0.25
 	scanEdge          = 0.45
 	scanDup           = 0.7
-	scanSNRdB         = 6
+	scanSNRdB = 1.5
 )
 
 type scanner struct {

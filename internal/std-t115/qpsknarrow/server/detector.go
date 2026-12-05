@@ -24,7 +24,7 @@ const (
 	detAvg = 0.25
 	detEdge = 0.45
 	detDupChans = 0.7
-	detSNRdB = 6
+	detSNRdB = 3
 )
 
 func newDetector(fs, snrDB float64) *detector {

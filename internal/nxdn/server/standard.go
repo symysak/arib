@@ -194,7 +194,7 @@ const (
 	scanAvg     = 0.3
 	scanEdge    = 0.45
 	scanDup     = 0.7
-	scanSNRdB   = 6
+	scanSNRdB   = 4
 	scanMaxBin  = 150.0
 	scanOccHz   = 2900.0
 	scanCoreHz  = 1200.0

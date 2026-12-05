@@ -23,7 +23,7 @@ const (
 	detAvg = 0.15
 	detEdge = 0.45
 	detDupGrids = 0.7
-	detSNRdB   = 6.0
+	detSNRdB   = 3.0
 	detRollOff = 0.5
 )
 

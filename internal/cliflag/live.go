@@ -182,7 +182,7 @@ func (l *Live) Register(fs *flag.FlagSet, d LiveDefaults) {
 		how = "復号の検査"
 	}
 	fs.Float64Var(&l.Scan.VerifySec, "scan-verify", 0, "候補を復号して確かめる時間 [s]（既定 30。"+how+"で決まれば満了を待たずに確定）")
-	fs.Float64Var(&l.Scan.SNRdB, "scan-snr", 0, "雑音床から何 dB 上を候補にするか（既定は規格ごと: T61 系 3、ほか 6）")
+	fs.Float64Var(&l.Scan.SNRdB, "scan-snr", 0, "雑音床から何 dB 上を候補にするか（既定は規格ごと: T79・STD-39 は 1.5、T61 系・T86・T115 は 3、NXDN 系は 4。実測の根拠は各規格の AGENTS.md）")
 	fs.Float64Var(&l.Scan.IntervalSec, "scan-interval", 0, "候補を見直す周期 [s]（既定 2）")
 	fs.Float64Var(&l.Scan.QuietMin, "scan-quiet", 0, "当たった局を何分の無反応で手放すか（0 = 手放さない）")
 	fs.Float64Var(&l.Scan.EvictIdleMin, "scan-evict", 0, "枠が埋まったとき、何分なにも録っていない台帳・走査の局を新しい候補に譲らせるか（既定 30、負で譲らせない）")
