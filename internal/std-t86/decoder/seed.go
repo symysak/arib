@@ -31,6 +31,7 @@ type SeedInfo struct {
 type storedSlot struct {
 	pos  int
 	bits []uint8
+	soft []float32
 	qual BurstQuality
 }
 
@@ -71,8 +72,8 @@ func (s *seedSearch) startRound() {
 	s.cursor = 0
 }
 
-func (s *seedSearch) push(pos int, bits []uint8, qual BurstQuality) *SeedInfo {
-	s.slots = append(s.slots, storedSlot{pos, bits, qual})
+func (s *seedSearch) push(pos int, bits []uint8, soft []float32, qual BurstQuality) *SeedInfo {
+	s.slots = append(s.slots, storedSlot{pos, bits, soft, qual})
 	if len(s.slots) > seedWindow {
 		s.slots = s.slots[len(s.slots)-seedWindow:]
 	}

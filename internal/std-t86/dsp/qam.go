@@ -107,3 +107,52 @@ func EVMPercent(syms []complex64) float64 {
 	}
 	return math.Sqrt((err/n)/(ref/n+1e-20)) * 100.0
 }
+
+
+func EstimateGainNoise(syms []complex64) (gain, sigma2 float64) {
+	if len(syms) == 0 {
+		return 1, 1
+	}
+	var a float64
+	for _, s := range syms {
+		a += math.Abs(float64(real(s))) + math.Abs(float64(imag(s)))
+	}
+	gain = a / float64(2*len(syms)) / (2 * Norm)
+	if gain <= 0 {
+		return 1, 1
+	}
+	var e float64
+	for _, s := range syms {
+		for _, v := range [2]float64{float64(real(s)), float64(imag(s))} {
+			d := v/gain - Levels[nearestLevel(v/gain)]
+			e += d * d
+		}
+	}
+	sigma2 = e / float64(2*len(syms)) * gain * gain
+	if lo := (0.02 * Norm * gain) * (0.02 * Norm * gain); sigma2 < lo {
+		sigma2 = lo
+	}
+	return gain, sigma2
+}
+
+func axisLLR(v, gain, sigma2 float64) (l0, l1 float64) {
+	var d [4]float64
+	for i, s := range pairToLevel {
+		x := v - gain*s
+		d[i] = x * x
+	}
+	k := 1 / (2 * sigma2)
+	l0 = (math.Min(d[2], d[3]) - math.Min(d[0], d[1])) * k
+	l1 = (math.Min(d[1], d[3]) - math.Min(d[0], d[2])) * k
+	return l0, l1
+}
+
+func SoftBits(syms []complex64, gain, sigma2 float64) []float32 {
+	out := make([]float32, 4*len(syms))
+	for i, s := range syms {
+		a, b := axisLLR(float64(real(s)), gain, sigma2)
+		c, d := axisLLR(float64(imag(s)), gain, sigma2)
+		out[4*i], out[4*i+1], out[4*i+2], out[4*i+3] = float32(a), float32(b), float32(c), float32(d)
+	}
+	return out
+}

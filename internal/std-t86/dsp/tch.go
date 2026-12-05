@@ -31,8 +31,9 @@ var channelTypeOrder = []int{0b0000, 0b0010, 0b1000, 0b1010}
 func IsVoiceType(t string) bool { return t == "TCH(B)" || t == "TCH(I)" }
 
 type TchBurst struct {
-	Pos   int
-	Bits  []uint8
+	Pos  int
+	Bits []uint8
+	Soft  []float32
 	CType string
 	CDist int
 }
@@ -63,6 +64,9 @@ func TchBurstFromSlot(slot []complex64, pos int) *TchBurst {
 	if len(b) != 512 {
 		return nil
 	}
+	g1, n1 := EstimateGainNoise(syms1)
+	g2, n2 := EstimateGainNoise(syms2)
+	soft := append(SoftBits(syms1, g1, n1), SoftBits(syms2, g2, n2)...)
 	var tr, tq float64
 	for _, s := range syms1 {
 		tr += math.Abs(float64(real(s)))
@@ -76,7 +80,7 @@ func TchBurstFromSlot(slot []complex64, pos int) *TchBurst {
 	thr := [2]float64{tr / n, tq / n}
 	cBits := SymbolsToBitsThreshold(slot[cSym:cSym+1], &thr)
 	ctype, dist := ClassifyChannelType(cBits)
-	return &TchBurst{Pos: pos, Bits: b, CType: ctype, CDist: dist}
+	return &TchBurst{Pos: pos, Bits: b, Soft: soft, CType: ctype, CDist: dist}
 }
 
 func pick(v []complex64, idx []int) []complex64 {
@@ -93,6 +97,18 @@ func SlotBits(slot []complex64) []uint8 {
 		b = b[:BitsPerSlot]
 	}
 	return b
+}
+
+func SlotSoft(slot []complex64) []float32 {
+	if len(slot) < 145 {
+		return nil
+	}
+	g, n2 := EstimateGainNoise(pick(slot, tchSym2))
+	s := SoftBits(slot, g, n2)
+	if len(s) > BitsPerSlot {
+		s = s[:BitsPerSlot]
+	}
+	return s
 }
 
 func TCHSymbolIndices() []int {

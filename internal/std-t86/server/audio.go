@@ -10,7 +10,6 @@ import (
 	"github.com/symysak/arib/internal/citycodes"
 	"github.com/symysak/arib/internal/rec"
 	"github.com/symysak/arib/internal/std-t86/decoder"
-	"github.com/symysak/arib/internal/std-t86/g7221"
 	"github.com/symysak/arib/internal/std-t86/scodec"
 	"github.com/symysak/arib/internal/wavio"
 )
@@ -69,6 +68,7 @@ type audioMsg struct {
 	kind  string
 	wid   int
 	bits  []uint8
+	soft  []float32
 	pos   int
 	cdist int
 	seed  int
@@ -77,6 +77,7 @@ type audioMsg struct {
 
 type windowAudio struct {
 	pending [][]uint8
+	soft    [][]float32
 	gaps    *scodec.SlotGapTracker
 	conceal *scodec.Concealer
 	pcm     []int16
@@ -156,8 +157,8 @@ func (w *audioWorker) stop() {
 }
 
 
-func (w *audioWorker) pushBurst(wid int, bits []uint8, pos, cdist, seed int) {
-	w.send(audioMsg{kind: "burst", wid: wid, bits: bits, pos: pos, cdist: cdist, seed: seed})
+func (w *audioWorker) pushBurst(wid int, bits []uint8, soft []float32, pos, cdist, seed int) {
+	w.send(audioMsg{kind: "burst", wid: wid, bits: bits, soft: soft, pos: pos, cdist: cdist, seed: seed})
 }
 
 func (w *audioWorker) windowClosed(wid int) { w.send(audioMsg{kind: "close", wid: wid}) }
@@ -199,8 +200,10 @@ func (w *audioWorker) run() {
 			}
 			for i := 0; i < missing; i++ {
 				wa.pending = append(wa.pending, nil)
+				wa.soft = append(wa.soft, nil)
 			}
 			wa.pending = append(wa.pending, m.bits)
+			wa.soft = append(wa.soft, m.soft)
 			if m.seed != decoder.SeedAuto {
 				wa.seed, wa.seedKnown = m.seed, true
 			}
@@ -251,8 +254,8 @@ func (w *audioWorker) window(wid int) *windowAudio {
 }
 
 func (w *audioWorker) decodeBatch(wid int, wa *windowAudio) {
-	entries := wa.pending
-	wa.pending = nil
+	entries, soft := wa.pending, wa.soft
+	wa.pending, wa.soft = nil, nil
 	if len(entries) == 0 {
 		return
 	}
@@ -274,7 +277,7 @@ func (w *audioWorker) decodeBatch(wid int, wa *windowAudio) {
 	}
 	if seed == decoder.SeedAuto {
 		note = "スクランブル値が未確定のため音声デコードを保留しました"
-	} else if err := w.decodeAndAppend(wid, wa, entries, seed); err != nil {
+	} else if err := w.decodeAndAppend(wid, wa, entries, soft, seed); err != nil {
 		note = fmt.Sprintf("デコード失敗: %v", err)
 	} else if wa.stats.CRC7OK < wa.stats.Frames/2 {
 		note = "CRC7 不一致多数 — 受信品質が低い可能性があります"
@@ -309,8 +312,8 @@ func (w *audioWorker) decodeBatch(wid int, wa *windowAudio) {
 }
 
 func (w *audioWorker) decodeAndAppend(wid int, wa *windowAudio,
-	entries [][]uint8, seed int) error {
-	frames, fers, err := scodec.DecodeTCHFramesGapped(entries, seed)
+	entries [][]uint8, soft [][]float32, seed int) error {
+	frames, fers, err := scodec.DecodeTCHFramesGappedSoft(entries, soft, seed)
 	if err != nil {
 		return err
 	}
@@ -338,7 +341,7 @@ func (w *audioWorker) decodeAndAppend(wid int, wa *windowAudio,
 			wa.stats.PLCMute++
 		}
 	}
-	pcm, err := g7221.Decode(concealed, true)
+	pcm, err := scodec.SepDecode(concealed)
 	if err != nil {
 		return err
 	}

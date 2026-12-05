@@ -65,6 +65,7 @@ type StreamingDecoder struct {
 	broadcast *BroadcastTracker
 	smoother  *voiceSmoother
 	seeder    *seedSearch
+	combiner  ctlCombiner
 	endedBacklog []*BroadcastWindow
 	pendingVoice []DecidedBurst
 }
@@ -95,6 +96,8 @@ func (d *StreamingDecoder) SquelchEnabled() bool { return d.tracker.SquelchEnabl
 
 func (d *StreamingDecoder) SetSquelchEnabled(v bool) { d.tracker.SquelchEnabled = v }
 
+func (d *StreamingDecoder) CombinedRecovered() int { return d.combiner.Recovered }
+
 func (d *StreamingDecoder) ReacquireCFO() { d.frontend.ReacquireCFO() }
 
 func (d *StreamingDecoder) CFOEnabled() bool { return d.frontend.CFOEnabled() }
@@ -107,9 +110,12 @@ func (d *StreamingDecoder) ResetBroadcast() *BroadcastWindow {
 
 func (d *StreamingDecoder) ArmMidJoin() { d.broadcast.ArmMidJoin() }
 
+func (d *StreamingDecoder) ForgetRepeats() { d.combiner.reset() }
+
 func (d *StreamingDecoder) ResetSeed() {
 	d.Seed = SeedAuto
 	d.seeder.reset()
+	d.combiner.reset()
 }
 
 func (d *StreamingDecoder) PinSeed(seed int) FeedResult {
@@ -120,6 +126,7 @@ func (d *StreamingDecoder) PinSeed(seed int) FeedResult {
 	}
 	d.Seed = seed
 	d.seeder.reset()
+	d.combiner.reset()
 	d.flushPendingVoice(&res)
 	return res
 }
@@ -128,19 +135,25 @@ func (d *StreamingDecoder) applyDetectedSeed(info *SeedInfo, res *FeedResult) {
 	d.Seed = info.Seed
 	res.SeedDetected = info
 	for _, sl := range d.seeder.slots {
-		d.decodeControl(sl.pos, sl.bits, sl.qual, res)
+		d.decodeControl(sl.pos, sl.soft, sl.qual, res)
 	}
 	d.seeder.reset()
 }
 
-func (d *StreamingDecoder) decodeControl(pos int, bits []uint8, qual BurstQuality,
+func (d *StreamingDecoder) decodeControl(pos int, soft []float32, qual BurstQuality,
 	res *FeedResult) {
-	msg, err := control.DecodeSlot(bits, d.Seed, control.CACOffset)
+	msg, err := control.DecodeSlotSoftList(soft, d.Seed, control.CACOffset, fec.ListSize)
 	if err != nil {
 		return
 	}
+	ctl := msg
+	if !msg.CRCOK {
+		d.combiner.retry(pos, qual.SW, soft, d.Seed, &msg)
+	}
+	d.combiner.observe(msg)
+	d.combiner.push(pos, qual.SW, soft)
 	res.Control = append(res.Control, PositionedMessage{pos, msg, qual})
-	for _, w := range d.broadcast.OnControl(pos, msg) {
+	for _, w := range d.broadcast.OnControl(pos, ctl) {
 		if w.Closed {
 			d.endedBacklog = append(d.endedBacklog, w)
 		} else {
@@ -166,13 +179,14 @@ func (d *StreamingDecoder) handleBursts(bursts []dsp.DetectedBurst, res *FeedRes
 			if len(bits) < control.CACOffset+control.CACSpan {
 				continue
 			}
+			soft := dsp.SlotSoft(b.Slot)
 			qual := BurstQuality{SW: b.SW, Corr: b.Corr, EVM: b.EVM, PowerDB: b.PowerDB}
 			if d.Seed == SeedAuto {
-				if info := d.seeder.push(b.Pos, bits, qual); info != nil {
+				if info := d.seeder.push(b.Pos, bits, soft, qual); info != nil {
 					d.applyDetectedSeed(info, res)
 				}
 			} else {
-				d.decodeControl(b.Pos, bits, qual, res)
+				d.decodeControl(b.Pos, soft, qual, res)
 			}
 			continue
 		}
@@ -183,7 +197,7 @@ func (d *StreamingDecoder) handleBursts(bursts []dsp.DetectedBurst, res *FeedRes
 		}
 		res.Bursts = append(res.Bursts, BurstInfo{Pos: b.Pos, SW: b.SW, CType: burst.CType})
 		if burst.CType == "FACCH" && burst.CDist == 0 && d.Seed != SeedAuto {
-			msg, err := control.DecodeFACCH(burst.Bits, d.Seed)
+			msg, err := control.DecodeFACCHSoftList(burst.Soft, d.Seed, fec.ListSize)
 			if err == nil && (msg.CRCOK || control.KnownType(msg.Type)) {
 				res.Control = append(res.Control, PositionedMessage{b.Pos, msg,
 					BurstQuality{SW: b.SW, Corr: b.Corr, EVM: b.EVM, PowerDB: b.PowerDB}})

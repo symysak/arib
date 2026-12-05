@@ -205,6 +205,19 @@ func CRC7OTA(region []uint8) int {
 	return reg & 0x7F
 }
 
+func DepunctureSoft(u []float32) []float32 {
+	v := make([]float32, CodedLen)
+	ui := 0
+	for j := 0; j < CodedLen; j++ {
+		if puncturePos[j] {
+			continue
+		}
+		v[j] = u[ui]
+		ui++
+	}
+	return v
+}
+
 func TransmissionDecodeOTA(tch []uint8) ([]uint8, uint8, error) {
 	if len(tch) != TCHBits {
 		return nil, 1, fmt.Errorf("TCH は %d bit 必要（%d 受領）", TCHBits, len(tch))
@@ -213,8 +226,29 @@ func TransmissionDecodeOTA(tch []uint8) ([]uint8, uint8, error) {
 	for i := 0; i < TCHBits; i++ {
 		ilin[i] = tch[Deinterleave[i]]
 	}
-	unprotected, u := ilin[:NUnprotected], ilin[NUnprotected:]
-	info := fec.ViterbiDecode(Depuncture(u), ConvPolys, ConstraintLength, true)
+	info := fec.ViterbiDecode(Depuncture(ilin[NUnprotected:]), ConvPolys, ConstraintLength, true)
+	return otaFrame(info, ilin[:NUnprotected])
+}
+
+func TransmissionDecodeOTASoft(soft []float32) ([]uint8, uint8, error) {
+	if len(soft) != TCHBits {
+		return nil, 1, fmt.Errorf("TCH は %d 個の軟値が必要（%d 受領）", TCHBits, len(soft))
+	}
+	ilin := make([]float32, TCHBits)
+	for i := 0; i < TCHBits; i++ {
+		ilin[i] = soft[Deinterleave[i]]
+	}
+	info, _ := fec.ViterbiDecodeSoft(DepunctureSoft(ilin[NUnprotected:]), ConvPolys, ConstraintLength, true)
+	unprotected := make([]uint8, NUnprotected)
+	for i, v := range ilin[:NUnprotected] {
+		if v < 0 {
+			unprotected[i] = 1
+		}
+	}
+	return otaFrame(info, unprotected)
+}
+
+func otaFrame(info, unprotected []uint8) ([]uint8, uint8, error) {
 	mr := make([]uint8, G7221FrameBits)
 	for k := 0; k < 95; k++ {
 		mr[2*k] = info[3+k]
@@ -289,23 +323,62 @@ func DecodeTCHFrames(tchSlots [][]uint8, seed int, ota bool) ([][]uint8, []uint8
 	return frames, fers, nil
 }
 
+func DecodeTCHFramesSoft(tchSlots [][]uint8, soft [][]float32, seed int) ([][]uint8, []uint8, error) {
+	pn := fec.LFSRPN(seed, TCHBits)
+	frames := make([][]uint8, len(tchSlots))
+	fers := make([]uint8, len(tchSlots))
+	sb := make([]float32, TCHBits)
+	for i, tch := range tchSlots {
+		if i < len(soft) && len(soft[i]) == TCHBits {
+			for k, v := range soft[i] {
+				if pn[k] == 1 {
+					v = -v
+				}
+				sb[k] = v
+			}
+			mr, fer, err := TransmissionDecodeOTASoft(sb)
+			if err != nil {
+				return nil, nil, err
+			}
+			frames[i], fers[i] = mr, fer
+			continue
+		}
+		f, e, err := DecodeTCHFrames([][]uint8{tch}, seed, true)
+		if err != nil {
+			return nil, nil, fmt.Errorf("スロット %d: %w", i, err)
+		}
+		frames[i], fers[i] = f[0], e[0]
+	}
+	return frames, fers, nil
+}
+
 func DecodeTCHFramesGapped(entries [][]uint8, seed int) ([][]uint8, []uint8, error) {
+	return DecodeTCHFramesGappedSoft(entries, nil, seed)
+}
+
+func DecodeTCHFramesGappedSoft(entries [][]uint8, soft [][]float32, seed int) ([][]uint8, []uint8, error) {
 	frames := make([][]uint8, len(entries))
 	fers := make([]uint8, len(entries))
 	var real [][]uint8
+	var realSoft [][]float32
 	var idx []int
 	for i, e := range entries {
 		frames[i] = make([]uint8, G7221FrameBits)
 		fers[i] = 1
 		if e != nil {
 			real = append(real, e)
+			var sv []float32
+			if i < len(soft) {
+				sv = soft[i]
+			}
+			realSoft = append(realSoft, sv)
 			idx = append(idx, i)
 		}
 	}
 	if len(real) == 0 {
 		return frames, fers, nil
 	}
-	dec, decFers, err := DecodeTCHFrames(real, seed, true)
+	dec, decFers, err := DecodeTCHFramesSoft(real, realSoft, seed)
 	if err != nil {
 		return nil, nil, err
 	}

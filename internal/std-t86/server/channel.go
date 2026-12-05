@@ -404,6 +404,7 @@ func (p *Channel) resetOnSignalLoss(tIn float64) {
 	p.state.slots.reset()
 	p.state.mu.Unlock()
 	p.decoder.ReacquireCFO()
+	p.decoder.ForgetRepeats()
 	if p.fixedSeed() == decoder.SeedAuto {
 		p.decoder.ResetSeed()
 		p.state.mu.Lock()
@@ -524,7 +525,7 @@ func (p *Channel) handleResult(res decoder.FeedResult) {
 		p.state.mu.Lock()
 		seed := p.state.seed
 		p.state.mu.Unlock()
-		p.audio.pushBurst(v.WindowID, v.Burst.Bits, v.Burst.Pos, v.Burst.CDist, seed)
+		p.audio.pushBurst(v.WindowID, v.Burst.Bits, v.Burst.Soft, v.Burst.Pos, v.Burst.CDist, seed)
 	}
 	for _, w := range res.BroadcastEnded {
 		p.finishWindow(w)

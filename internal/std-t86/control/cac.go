@@ -36,6 +36,64 @@ func DecodeCAC(cac []uint8, seed int) ([]uint8, bool, error) {
 	return payload, fec.CRC16CCITT(payload) == rxCRC, nil
 }
 
+func ExtractCACSoft(slot []float32, offset int) []float32 {
+	out := make([]float32, 0, CACLen)
+	out = append(out, slot[offset:offset+CACPilotAt]...)
+	out = append(out, slot[offset+CACPilotAt+4:offset+CACSpan]...)
+	return out
+}
+
+func DecodeCACSoft(cac []float32, seed int) ([]uint8, bool, error) {
+	return DecodeCACSoftList(cac, seed, 1)
+}
+
+func DecodeCACSoftList(cac []float32, seed, l int) ([]uint8, bool, error) {
+	if len(cac) != CACLen {
+		return nil, false, fmt.Errorf("CAC は %d bit 必要（%d 受領）", CACLen, len(cac))
+	}
+	payload, ok := decodeSoftCRC16(fec.DescrambleSoft(cac, seed), PayloadLen, l)
+	return payload, ok, nil
+}
+
+func decodeSoftCRC16(soft []float32, n, l int) ([]uint8, bool) {
+	check := func(info []uint8) bool {
+		return fec.CRC16CCITT(info[:n]) == uint16(bitsToInt(info[n:n+16]))
+	}
+	info := fec.ControlViterbiDecodeSoft(soft)
+	if check(info) || l <= 1 {
+		return info[:n], check(info)
+	}
+	for _, p := range fec.ListViterbiDecodeSoft(soft, fec.ControlPolys, fec.ControlK, l)[1:] {
+		if check(p.Bits) && !allZero(p.Bits[:n]) {
+			return p.Bits[:n], true
+		}
+	}
+	return info[:n], false
+}
+
+func allZero(b []uint8) bool {
+	for _, v := range b {
+		if v != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func DecodeSlotSoft(slot []float32, seed, offset int) (Message, error) {
+	return DecodeSlotSoftList(slot, seed, offset, 1)
+}
+
+func DecodeSlotSoftList(slot []float32, seed, offset, l int) (Message, error) {
+	payload, crcOK, err := DecodeCACSoftList(ExtractCACSoft(slot, offset), seed, l)
+	if err != nil {
+		return Message{}, err
+	}
+	msg := ParseMessage(payload, seed)
+	msg.CRCOK = crcOK
+	return msg, nil
+}
+
 func DecodeSlot(slot []uint8, seed, offset int) (Message, error) {
 	payload, crcOK, err := DecodeCAC(ExtractCAC(slot, offset), seed)
 	if err != nil {
@@ -105,6 +163,20 @@ func DecodeFACCH(tch []uint8, seed int) (Message, error) {
 	rxCRC := uint16(bitsToInt(info[FACCHPayloadLen : FACCHPayloadLen+16]))
 	msg := ParseFACCHMessage(payload)
 	msg.CRCOK = fec.CRC16CCITT(payload) == rxCRC
+	return msg, nil
+}
+
+func DecodeFACCHSoft(tch []float32, seed int) (Message, error) {
+	return DecodeFACCHSoftList(tch, seed, 1)
+}
+
+func DecodeFACCHSoftList(tch []float32, seed, l int) (Message, error) {
+	if len(tch) != FACCHBits {
+		return Message{}, fmt.Errorf("FACCH は %d bit 必要（%d 受領）", FACCHBits, len(tch))
+	}
+	payload, ok := decodeSoftCRC16(fec.DescrambleSoft(tch, seed), FACCHPayloadLen, l)
+	msg := ParseFACCHMessage(payload)
+	msg.CRCOK = ok
 	return msg, nil
 }
 

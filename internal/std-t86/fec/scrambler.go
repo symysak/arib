@@ -31,3 +31,15 @@ func Descramble(input []uint8, seed int) []uint8 {
 }
 
 func Scramble(input []uint8, seed int) []uint8 { return Descramble(input, seed) }
+
+func DescrambleSoft(input []float32, seed int) []float32 {
+	pn := LFSRPN(seed, len(input))
+	out := make([]float32, len(input))
+	for i, v := range input {
+		if pn[i] == 1 {
+			v = -v
+		}
+		out[i] = v
+	}
+	return out
+}
