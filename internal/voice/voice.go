@@ -18,6 +18,7 @@ type Frame struct {
 	Soft    []float32
 	Sub int
 	Init int
+	Hdr uint32
 }
 
 type Check struct {

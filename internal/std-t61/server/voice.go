@@ -64,6 +64,7 @@ type voiceRun struct {
 	log    *os.File
 	tch    *os.File
 	tchIdx *os.File
+	tchSft *os.File
 }
 
 type timedLine struct {
@@ -81,6 +82,7 @@ type codecScore struct {
 type pendFrame struct {
 	f       voice.Frame
 	isVoice bool
+	f2      bool
 }
 
 type codecTrial struct {
@@ -335,9 +337,10 @@ func (r *voiceRun) start(codec *voice.Codec, name, why string) {
 		r.openLogLocked()
 	}
 	r.mu.Unlock()
+	f2 := r.takesF2()
 	for _, pf := range r.pend {
 		r.curT = pf.f.TimeSec
-		tr.Push(pf.f, pf.isVoice)
+		tr.Push(pf.f, pf.isVoice || (pf.f2 && f2))
 	}
 	r.pend = nil
 	r.skipStart = false
@@ -411,6 +414,9 @@ func (r *voiceRun) newTracker(codec *voice.Codec, name string) *voice.Tracker {
 func (r *voiceRun) frame(f dec.Frame) {
 	isVoice := f.RICH.OK && f.RICH.IsVoice() && len(f.TCH) == 256 && !f.TCHIdle
 	vf := voice.Frame{Ch: t61voice.TCH, No: f.Number, TimeSec: f.TimeSec, Bits: f.TCH, Soft: f.TCHSoft, Init: f.TCHInit}
+	if f.RICH.OK {
+		vf.Hdr = f.RICH.Raw
+	}
 	if f.A1RICH != nil {
 		isVoice = f.A1RICH.IsVoice() && len(f.TCH1) == 292
 		vf = voice.Frame{Ch: t61voice.TCH1, No: f.Number, TimeSec: f.TimeSec, Bits: f.TCH1, Soft: f.TCH1Soft, Sub: int(f.A1RICH.FN)}
@@ -422,7 +428,17 @@ func (r *voiceRun) frame(f dec.Frame) {
 	r.deliver(f, vf, isVoice)
 }
 
+func format2TCH(f dec.Frame) bool {
+	return f.A1RICH == nil && f.RICH.OK && f.RICH.S == 2 && len(f.TCH) == 256 && !f.TCHIdle
+}
+
+func (r *voiceRun) takesF2() bool { return r.chosen != nil && t61voice.TakesFormat2(r.chosen.Name) }
+
 func (r *voiceRun) deliver(f dec.Frame, vf voice.Frame, isVoice bool) {
+	f2, std := format2TCH(f), isVoice
+	if f2 && r.takesF2() {
+		isVoice = true
+	}
 	if isVoice && r.p.cfg.TCHDump {
 		r.dumpTCH(vf)
 	}
@@ -433,7 +449,7 @@ func (r *voiceRun) deliver(f dec.Frame, vf voice.Frame, isVoice bool) {
 			if isVoice {
 				r.trial.frames++
 			}
-			r.pend = append(r.pend, pendFrame{vf, isVoice})
+			r.pend = append(r.pend, pendFrame{vf, std, f2})
 			if len(r.pend) > codecPending {
 				r.pend = r.pend[len(r.pend)-codecPending:]
 			}
@@ -456,7 +472,7 @@ func (r *voiceRun) deliver(f dec.Frame, vf voice.Frame, isVoice bool) {
 			return
 		}
 	}
-	r.pend = append(r.pend, pendFrame{vf, isVoice})
+	r.pend = append(r.pend, pendFrame{vf, std, f2})
 	if len(r.pend) > codecPending {
 		r.pend = r.pend[len(r.pend)-codecPending:]
 	}
@@ -464,7 +480,7 @@ func (r *voiceRun) deliver(f dec.Frame, vf voice.Frame, isVoice bool) {
 		if s.c.Ch != vf.Ch {
 			continue
 		}
-		if !isVoice {
+		if !isVoice && !(f2 && t61voice.TakesFormat2(s.c.Name)) {
 			s.v.Erase()
 			continue
 		}
@@ -536,6 +552,7 @@ func (r *voiceRun) recordStart(base, reason string) {
 	r.evs = r.evs[:0]
 	if r.p.cfg.TCHDump {
 		r.tch, r.tchIdx = r.create(rec.Path(base, rec.TCH)), r.create(rec.Path(base, rec.TCHIdx))
+		r.tchSft = r.create(rec.Path(base, rec.TCHSoft))
 	}
 }
 
@@ -556,7 +573,7 @@ func (r *voiceRun) recordStop() (audio bool, sec float64) {
 	r.recOn = false
 	pcm, base, log := r.pcm, r.base, r.log
 	r.pcm, r.log = nil, nil
-	for _, f := range []**os.File{&r.tch, &r.tchIdx} {
+	for _, f := range []**os.File{&r.tch, &r.tchIdx, &r.tchSft} {
 		if *f != nil {
 			(*f).Close()
 			*f = nil
@@ -617,6 +634,19 @@ func (r *voiceRun) dumpTCH(f voice.Frame) {
 		var n [4]byte
 		binary.LittleEndian.PutUint32(n[:], uint32(f.No))
 		r.tchIdx.Write(n[:])
+	}
+	if r.tchSft != nil {
+		sb := make([]byte, 0, 4*len(f.Bits))
+		for i, v := range f.Bits {
+			x := float32(1)
+			if len(f.Soft) == len(f.Bits) {
+				x = f.Soft[i]
+			} else if v&1 != 0 {
+				x = -1
+			}
+			sb = binary.LittleEndian.AppendUint32(sb, math.Float32bits(x))
+		}
+		r.tchSft.Write(sb)
 	}
 }
 

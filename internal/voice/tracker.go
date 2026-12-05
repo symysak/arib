@@ -157,7 +157,7 @@ func (t *Tracker) Push(f Frame, isVoice bool) {
 }
 
 func (t *Tracker) keepPrev(f Frame) {
-	t.prev.Ch, t.prev.No, t.prev.TimeSec, t.prev.Sub = f.Ch, f.No, f.TimeSec, f.Sub
+	t.prev.Ch, t.prev.No, t.prev.TimeSec, t.prev.Sub, t.prev.Init, t.prev.Hdr = f.Ch, f.No, f.TimeSec, f.Sub, f.Init, f.Hdr
 	t.prev.Bits = append(t.prev.Bits[:0], f.Bits...)
 	if len(f.Soft) == len(f.Bits) && f.Soft != nil {
 		t.prev.Soft = append(t.prev.Soft[:0], f.Soft...)
