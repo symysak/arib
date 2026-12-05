@@ -1,5 +1,7 @@
 package ambe
 
+import "math"
+
 
 const Bits4000FEC = 128
 
@@ -113,4 +115,81 @@ func Decode4000(ch []uint8) (params []uint8, dist int) {
 	}
 	copy(params[protBits:], coded[codedBits:])
 	return params, metric[0]
+}
+
+func Decode4000Soft(soft []float32) (params []uint8, dist int) {
+	var coded [Bits4000FEC]float32
+	for i := range coded {
+		coded[i] = soft[chanPos[i]]
+	}
+	inf := float32(math.Inf(1))
+	var metric [64]float32
+	for i := 1; i < 64; i++ {
+		metric[i] = inf
+	}
+	steps := protBits + tailBits
+	var from [protBits + tailBits][64]uint8
+	cost := func(r float32, y uint8) float32 {
+		if (y == 0) == (r >= 0) {
+			return 0
+		}
+		if r < 0 {
+			return -r
+		}
+		return r
+	}
+	for k := 0; k < steps; k++ {
+		r0, r1 := coded[2*k], coded[2*k+1]
+		var next [64]float32
+		for i := range next {
+			next[i] = inf
+		}
+		maxIn := 1
+		if k >= protBits {
+			maxIn = 0
+		}
+		for s := 0; s < 64; s++ {
+			if metric[s] == inf {
+				continue
+			}
+			for b := 0; b <= maxIn; b++ {
+				tr := trans[s][b]
+				d := metric[s] + cost(r0, tr.out>>1) + cost(r1, tr.out&1)
+				if d < next[tr.next] {
+					next[tr.next] = d
+					from[k][tr.next] = uint8(s)
+				}
+			}
+		}
+		metric = next
+	}
+	params = make([]uint8, Params4000)
+	s := uint8(0)
+	for k := steps - 1; k >= 0; k-- {
+		ps := from[k][s]
+		if k < protBits {
+			params[k] = s & 1
+		}
+		s = ps
+	}
+	for i := codedBits; i < Bits4000FEC; i++ {
+		if coded[i] < 0 {
+			params[protBits+i-codedBits] = 1
+		}
+	}
+	re := Encode4000(params)
+	for i := 0; i < codedBits; i++ {
+		p := chanPos[i]
+		if re[p] != hardOf(soft[p]) {
+			dist++
+		}
+	}
+	return params, dist
+}
+
+func hardOf(r float32) uint8 {
+	if r < 0 {
+		return 1
+	}
+	return 0
 }

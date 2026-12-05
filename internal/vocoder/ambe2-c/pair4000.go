@@ -12,6 +12,8 @@ const PairBits = 2 * ambe.Bits4000FEC
 
 const PairMaxDist = 3
 
+const PairSoftMaxDist = 7
+
 func PairFrames(bits []uint8, oddFirst bool) (f [2][]uint8) {
 	for k := 0; k < 2; k++ {
 		first := k
@@ -21,6 +23,20 @@ func PairFrames(bits []uint8, oddFirst bool) (f [2][]uint8) {
 		f[k] = make([]uint8, ambe.Bits4000FEC)
 		for i := range f[k] {
 			f[k][i] = bits[2*i+first]
+		}
+	}
+	return f
+}
+
+func pairSoft(soft []float32, oddFirst bool) (f [2][]float32) {
+	for k := 0; k < 2; k++ {
+		first := k
+		if oddFirst {
+			first = 1 - k
+		}
+		f[k] = make([]float32, ambe.Bits4000FEC)
+		for i := range f[k] {
+			f[k][i] = soft[2*i+first]
 		}
 	}
 	return f
@@ -50,10 +66,29 @@ type Pair4000 struct {
 }
 
 func (p *Pair4000) Split(bits []uint8) (PairUnit, voice.Check, []byte) {
+	return p.split(bits, nil)
+}
+
+func (p *Pair4000) SplitSoft(bits []uint8, soft []float32) (PairUnit, voice.Check, []byte) {
+	return p.split(bits, soft)
+}
+
+func (p *Pair4000) split(bits []uint8, soft []float32) (PairUnit, voice.Check, []byte) {
 	var u PairUnit
 	chk := voice.Check{Valid: true, OK: true}
 	f := PairFrames(bits, p.OddFirst)
+	var fs [2][]float32
+	if soft != nil {
+		fs = pairSoft(soft, p.OddFirst)
+	}
 	for k := 0; k < 2; k++ {
+		if soft != nil {
+			params, d := ambe.Decode4000Soft(fs[k])
+			u.ch[k], u.params[k], u.good[k] = ambe.Encode4000(params), params, d <= PairSoftMaxDist
+			chk.OK = chk.OK && u.good[k]
+			chk.Corrected += d
+			continue
+		}
 		params, d := ambe.Decode4000(f[k])
 		u.ch[k], u.params[k], u.good[k] = f[k], params, d <= PairMaxDist
 		chk.OK = chk.OK && u.good[k]

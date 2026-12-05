@@ -129,6 +129,8 @@ func (r *Reader) readWavHeader(wantFS float64) error {
 				r.format, r.bytesPer = FormatS16, 4
 			case bits == 32 && audioFmt == 3:
 				r.format, r.bytesPer = FormatF32, 8
+			case bits == 8 && audioFmt == 1:
+				r.format, r.bytesPer = FormatCU8, 2
 			default:
 				return fmt.Errorf("未対応の WAV 標本形式（%dbit, fmt=%d）", bits, audioFmt)
 			}

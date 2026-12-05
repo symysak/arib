@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>omn 受信モニタ</title>
+<link rel="stylesheet" href="./app.css">
+<link rel="stylesheet" href="./omn.css">
+</head>
+<body>
+
+<div class="linkbar" id="pane-link" data-title="omn" data-sub="omn live"></div>
+
+<div class="grid">
+  <section class="card s12" id="pane-stations">
+    <h2>局一覧<span class="sub" id="stations-sub"></span></h2>
+    <div class="body" id="stations-body"></div>
+  </section>
+
+  <section class="card s8" id="pane-trains">
+    <h2>編成と運用<span class="sub" id="trains-sub"></span></h2>
+    <div class="body" id="trains-body"></div>
+  </section>
+
+  <section class="card s4" id="pane-audio">
+    <h2>音声<span class="sub" id="audio-sub"></span></h2>
+    <div class="body" id="audio-body"></div>
+  </section>
+
+  <section class="card s12" id="pane-calls">
+    <h2>通話（車内放送）<span class="sub" id="calls-sub"></span></h2>
+    <div class="body" id="calls-body"></div>
+  </section>
+
+  <section class="card s8" id="pane-msgs">
+    <h2>電文<span class="sub" id="msgs-sub"></span></h2>
+    <div id="msgs-toolbar" class="toolbar"></div>
+    <div class="body" id="msgs-body"></div>
+  </section>
+
+  <section class="card s4" id="pane-const">
+    <h2>点と受かり具合<span class="sub" id="const-sub"></span></h2>
+    <div class="body" id="const-body"></div>
+  </section>
+
+  <section class="card s6" id="pane-activity">
+    <h2>録音<span class="sub" id="activity-sub"></span></h2>
+    <div class="body" id="activity-body"></div>
+  </section>
+
+  <section class="card s6" id="pane-log">
+    <h2>ログ<span class="sub" id="log-sub"></span></h2>
+    <div id="log-toolbar" class="toolbar"></div>
+    <div class="body" id="log-body"></div>
+  </section>
+
+  <section class="card s12" id="pane-settings">
+    <h2>設定<span class="sub" id="settings-sub"></span></h2>
+    <div class="body" id="settings-body"></div>
+  </section>
+</div>
+
+<footer class="credit"><a href="https://github.com/symysak/arib" target="_blank" rel="noopener">symysak/arib</a> · (c) 2026 symysak</footer>
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>

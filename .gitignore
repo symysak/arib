@@ -11,6 +11,8 @@
 /std-t102.exe
 /fdma
 /fdma.exe
+/omn
+/omn.exe
 /elcelp
 /elcelp.exe
 /arib
@@ -69,3 +71,5 @@ notice-accepted
 
 # 解析用の使い捨てのフォルダ（リポジトリ直下の zz_*。中に main.go があると go build ./... の対象にもなる）
 /zz_*/
+
+/data/omn/

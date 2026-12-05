@@ -1,0 +1,28 @@
+.omntbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.omntbl th {
+  text-align: right; font-weight: 600; color: var(--ink-3); font-size: 10.5px; padding: 3px 7px;
+  border-bottom: 1px solid var(--line); white-space: nowrap; position: sticky; top: 0; background: var(--surface);
+}
+.omntbl td { padding: 3px 7px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; text-align: right; }
+.omntbl th.l, .omntbl td.l { text-align: left; }
+.omntbl td.mono, .omntbl td.hex { font-family: var(--font-mono); }
+.omntbl td.hex { color: var(--ink-3); font-size: 11px; }
+.omntbl td.text { white-space: normal; text-align: left; min-width: 180px; }
+.omntbl tbody tr.sel td { background: var(--accent-soft); }
+.omntbl tbody tr.dim { opacity: .5; }
+.omntbl tbody tr.k-idle td.kind { color: var(--ink-3); }
+.omntbl tbody tr.k-head td.kind { color: var(--data); }
+.omntbl tbody tr.k-poll td.kind { color: var(--ok); }
+.omntbl tbody tr.k-time td.kind { color: var(--accent); }
+.omntbl tbody tr.k-callset td { background: var(--crit-soft); }
+.omntbl tbody tr.k-callset td.kind { color: var(--crit); font-weight: 600; }
+.omntbl tbody tr.k-other td.kind { color: var(--warn); font-weight: 600; }
+.omntbl tbody tr.open td { background: var(--crit-soft); }
+.omnflag { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); vertical-align: middle; margin-right: 4px; }
+.omnflag.on { background: var(--crit); }
+.omnflag.recent { background: var(--warn); }
+.omnop0 { color: var(--ink-3); }
+.omnslots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-size: 11px; margin-top: 4px; }
+.omnslots div { background: var(--surface-2); border-radius: 4px; padding: 3px 5px; }
+.omnslots b { display: block; font-size: 10.5px; color: var(--ink-3); }
+.omnslots .busy { background: var(--crit-soft); }
