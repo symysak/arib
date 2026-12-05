@@ -1,9 +1,11 @@
 package l1
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"math/bits"
+	"slices"
 )
 
 const (
@@ -234,6 +236,49 @@ func Viterbi(soft []float32) ([]uint8, int) {
 	return out, errs
 }
 
+const ListSize = 8
+
+func ListViterbi(soft []float32, l int) [][]uint8 {
+	n := len(soft) / 2
+	type ent struct {
+		m      float32
+		ps, pr uint8
+	}
+	cur := make([][]ent, nState)
+	cur[0] = []ent{{}}
+	hist := make([][][]ent, n)
+	for i := 0; i < n; i++ {
+		r1, r2 := soft[2*i], soft[2*i+1]
+		nxt := make([][]ent, nState)
+		for ns := 0; ns < nState; ns++ {
+			b := ns & 1
+			var c []ent
+			for _, st := range [2]int{ns >> 1, ns>>1 | nState/2} {
+				y1, y2 := outBits(st, b)
+				for r, e := range cur[st] {
+					c = append(c, ent{m: e.m + cost(r1, y1) + cost(r2, y2), ps: uint8(st), pr: uint8(r)})
+				}
+			}
+			slices.SortStableFunc(c, func(a, b ent) int { return cmp.Compare(a.m, b.m) })
+			nxt[ns] = c[:min(l, len(c))]
+		}
+		hist[i] = nxt
+		cur = nxt
+	}
+	var out [][]uint8
+	for r := range cur[0] {
+		bits := make([]uint8, n)
+		st, rk := 0, r
+		for i := n - 1; i >= 0; i-- {
+			bits[i] = uint8(st & 1)
+			x := hist[i][st][rk]
+			st, rk = int(x.ps), int(x.pr)
+		}
+		out = append(out, bits)
+	}
+	return out
+}
+
 func cost(r float32, y int) float32 {
 	if y == 0 {
 		if r < 0 {
@@ -353,7 +398,7 @@ func (u Unit) SFPos() int {
 
 func DecodeCAC(slot []float32) Unit { return DecodeCACAt(slot, InitAllOnes) }
 
-func DecodeCACAt(slot []float32, init int) Unit {
+func DecodeCACAt(slot []float32, init int, list ...int) Unit {
 	v := gather(slot, cacRange)
 	descramble(v, init)
 	y := make([]float32, 280)
@@ -361,9 +406,27 @@ func DecodeCACAt(slot []float32, init int) Unit {
 		y[(i%20)*14+i/20] = s
 	}
 	d, errs := Viterbi(y)
-	u := Unit{W: wOf(d), Data: d[8:96], Extra: d[96:119], Corrected: errs}
-	u.OK = CRC16(d[:119]) == uint16(bitsVal(d[119:135]))
+	ok := CRC16(d[:119]) == uint16(bitsVal(d[119:135]))
+	if !ok && len(list) > 0 && list[0] > 1 && slices.Contains(d[:119], 1) {
+		for _, p := range ListViterbi(y, list[0])[1:] {
+			if CRC16(p[:119]) == uint16(bitsVal(p[119:135])) {
+				d, ok, errs = p, true, recount(p, y)
+				break
+			}
+		}
+	}
+	u := Unit{W: wOf(d), Data: d[8:96], Extra: d[96:119], Corrected: errs, OK: ok}
 	return u
+}
+
+func recount(dec []uint8, soft []float32) int {
+	errs := 0
+	for i, v := range Encode(dec) {
+		if hardOf(soft[i]) != v {
+			errs++
+		}
+	}
+	return errs
 }
 
 

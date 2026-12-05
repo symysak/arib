@@ -72,9 +72,14 @@ type Voice struct {
 	votes   map[int]int
 	cand    []int
 	sinceN  int
-	pend    [][]uint8
+	pend    []pendTCH
 	picked  int
 	noteWhy string
+}
+
+type pendTCH struct {
+	bits []uint8
+	soft []float32
 }
 
 func New(wc, hint int, oddFirst bool) *Voice {
@@ -98,14 +103,33 @@ func mask(tch []uint8, init int) []uint8 {
 	return out
 }
 
+func maskSoft(soft []float32, init int) []float32 {
+	if soft == nil {
+		return nil
+	}
+	m := l1.ServiceTCHMask(init)
+	out := make([]float32, len(soft))
+	for i := range soft {
+		out[i] = soft[i]
+		if m[i]&1 != 0 {
+			out[i] = -soft[i]
+		}
+	}
+	return out
+}
+
 func (v *Voice) Transport(f voice.Frame) (voice.Unit, bool, error) {
 	if len(f.Bits) != ambe2c.PairBits {
 		return voice.Unit{}, false, fmt.Errorf("TCH が %d ビットではなく %d", ambe2c.PairBits, len(f.Bits))
 	}
 	raw := mask(f.Bits, f.Init)
+	var soft []float32
+	if len(f.Soft) == len(f.Bits) {
+		soft = maskSoft(f.Soft, f.Init)
+	}
 	if v.wc < 0 {
 		v.learn(raw)
-		v.pend = append(v.pend, raw)
+		v.pend = append(v.pend, pendTCH{raw, soft})
 		if over := len(v.pend) - maxPending; over > 0 {
 			v.pend = v.pend[over:]
 		}
@@ -119,7 +143,7 @@ func (v *Voice) Transport(f voice.Frame) (voice.Unit, bool, error) {
 		var raws []byte
 		chk := voice.Check{Valid: true, OK: true}
 		for _, p := range pend {
-			u, c, r := v.pair.Split(mask(p, v.wc))
+			u, c, r := v.pair.SplitSoft(mask(p.bits, v.wc), maskSoft(p.soft, v.wc))
 			units = append(units, u)
 			raws = append(raws, r...)
 			chk.OK = chk.OK && c.OK
@@ -127,7 +151,7 @@ func (v *Voice) Transport(f voice.Frame) (voice.Unit, bool, error) {
 		}
 		return v.unit(units, chk, raws), true, nil
 	}
-	u, chk, r := v.pair.Split(mask(raw, v.wc))
+	u, chk, r := v.pair.SplitSoft(mask(raw, v.wc), maskSoft(soft, v.wc))
 	return v.unit([]ambe2c.PairUnit{u}, chk, r), true, nil
 }
 

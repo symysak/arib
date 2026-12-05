@@ -111,7 +111,11 @@ func (p *Pair4000) Transport(f voice.Frame) (voice.Unit, bool, error) {
 	if len(f.Bits) != PairBits {
 		return voice.Unit{}, false, fmt.Errorf("TCH が %d ビットではなく %d", PairBits, len(f.Bits))
 	}
-	u, chk, raw := p.Split(f.Bits)
+	soft := f.Soft
+	if len(soft) != PairBits {
+		soft = nil
+	}
+	u, chk, raw := p.split(f.Bits, soft)
 	return voice.Unit{Data: u, Check: chk, Raw: raw}, true, nil
 }
 

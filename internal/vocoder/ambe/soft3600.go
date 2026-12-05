@@ -1,5 +1,7 @@
 package ambe
 
+const SoftFixMaxDist = 6
+
 func SoftFix3600(soft [Bits3600]float32) (out [Bits3600]uint8, c0, c1 int) {
 	var s FR32
 	for k := 0; k < 36; k++ {

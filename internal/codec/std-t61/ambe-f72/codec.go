@@ -192,7 +192,9 @@ func (v *Voice) slots(tch1 []uint8, soft []float32, lost int, chk *voice.Check) 
 					sv[j] = -sv[j]
 				}
 			}
-			f, _, _ = ambe.SoftFix3600(sv)
+			if fx, c0, c1 := ambe.SoftFix3600(sv); c0+c1 <= ambe.SoftFixMaxDist {
+				f = fx
+			}
 		}
 		out = append(out, slot{f: f})
 	}

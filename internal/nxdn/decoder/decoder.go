@@ -226,6 +226,12 @@ func (d *Decoder) track() (*Frame, bool) {
 		}
 	}
 	abs := float64(d.base) + pf
+	if e <= trackMaxErr && d.lastA > 0 && math.Abs(abs-d.next) <= smoothMaxStep {
+		abs = d.next + timingGain*(abs-d.next)
+		a, b = fit(d.buf, d.rel(abs))
+		a = d.lastA + devGain*(a-d.lastA)
+		b = d.lastB + dcGain*(b-d.lastB)
+	}
 	var f *Frame
 	if e <= trackMaxErr {
 		d.inertia = 0

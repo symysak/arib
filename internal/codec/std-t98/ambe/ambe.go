@@ -141,6 +141,11 @@ func (v *Voice) Transport(f voice.Frame) (voice.Unit, bool, error) {
 		if !u.ok[k] {
 			ok = false
 		}
+		if len(f.Soft) == len(f.Bits) {
+			if fx, c0, c1 := ambe.SoftFix3600([ambe.Bits3600]float32(f.Soft[72*k : 72*k+72])); c0+c1 <= ambe.SoftFixMaxDist {
+				u.f[k] = fx
+			}
+		}
 	}
 	out := voice.Unit{Data: u, Check: voice.Check{Valid: true, OK: ok, Corrected: corr}, Raw: pack(f.Bits)}
 	if !v.started {

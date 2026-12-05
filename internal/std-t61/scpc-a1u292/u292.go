@@ -140,6 +140,93 @@ func Decode(tch1 []uint8, soft []float32, wc int) Result {
 	return decode(tch1, nil, wc)
 }
 
+func DecodeList(tch1 []uint8, soft []float32, wc, l int) Result {
+	r := Decode(tch1, soft, wc)
+	if r.OK || l < 2 || soft == nil || len(r.Body) != BodyBits {
+		return r
+	}
+	ps := listPaths(tch1, clip(soft), wc, l)
+	if !slices.Contains(ps[0][:BodyBits], 1) {
+		return r
+	}
+	for _, u := range ps[1:] {
+		if CRC(u[:BodyBits]) == uint16(fec.BitsToUint(u[BodyBits:BodyBits+CRCBits])) {
+			r.Body, r.OK, r.Corrected = u[:BodyBits], true, 0
+			re := Encode(r.Body, wc)
+			for p := range re {
+				if re[p] != tch1[p]&1 {
+					r.Corrected++
+				}
+			}
+			return r
+		}
+	}
+	return r
+}
+
+func listPaths(tch1 []uint8, mag []float64, wc, l int) [][]uint8 {
+	rx := softSteps(tch1, mag, wc)
+	type ent struct {
+		m      float64
+		ps, pr uint8
+		in     uint8
+	}
+	cur := make([][]ent, states)
+	cur[0] = []ent{{}}
+	hist := make([][][]ent, Steps)
+	for t := 0; t < Steps; t++ {
+		maxB := 1
+		if t >= Steps-5 {
+			maxB = 0
+		}
+		nxt := make([][]ent, states)
+		for s := 0; s < states; s++ {
+			for b := 0; b <= maxB; b++ {
+				o := outBits[s][b]
+				ns := next[s][b]
+				for r, e := range cur[s] {
+					mt := e.m
+					for j := 0; j < 2; j++ {
+						if o[j] == 0 {
+							mt += rx[t][j]
+						} else {
+							mt -= rx[t][j]
+						}
+					}
+					nxt[ns] = append(nxt[ns], ent{m: mt, ps: uint8(s), pr: uint8(r), in: uint8(b)})
+				}
+			}
+		}
+		for ns := range nxt {
+			c := nxt[ns]
+			slices.SortStableFunc(c, func(a, b ent) int {
+				switch {
+				case a.m > b.m:
+					return -1
+				case a.m < b.m:
+					return 1
+				}
+				return 0
+			})
+			nxt[ns] = c[:min(l, len(c))]
+		}
+		hist[t] = nxt
+		cur = nxt
+	}
+	var out [][]uint8
+	for r := range cur[0] {
+		u := make([]uint8, Steps)
+		s, rk := 0, r
+		for t := Steps - 1; t >= 0; t-- {
+			x := hist[t][s][rk]
+			u[t] = x.in
+			s, rk = int(x.ps), int(x.pr)
+		}
+		out = append(out, u)
+	}
+	return out
+}
+
 func clip(soft []float32) []float64 {
 	a := make([]float64, len(soft))
 	for i, v := range soft {
@@ -156,8 +243,7 @@ func clip(soft []float32) []float64 {
 	return a
 }
 
-func decode(tch1 []uint8, mag []float64, wc int) Result {
-	res := Result{WC: wc}
+func softSteps(tch1 []uint8, mag []float64, wc int) *[Steps][2]float64 {
 	m := Mask(wc)
 	var rx [Steps][2]float64
 	for p := 0; p < Bits; p++ {
@@ -171,6 +257,12 @@ func decode(tch1 []uint8, mag []float64, wc int) Result {
 		c := punct[tx[p]]
 		rx[c.step][c.out] = v
 	}
+	return &rx
+}
+
+func decode(tch1 []uint8, mag []float64, wc int) Result {
+	res := Result{WC: wc}
+	rx := softSteps(tch1, mag, wc)
 	inf := math.Inf(1)
 	var pm [states]float64
 	for s := 1; s < states; s++ {

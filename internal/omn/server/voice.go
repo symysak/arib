@@ -38,14 +38,6 @@ type pairVoice struct{ *ambe2c.Pair4000 }
 
 func (pairVoice) Name() string { return codecName }
 
-func (p pairVoice) Transport(f voice.Frame) (voice.Unit, bool, error) {
-	if len(f.Soft) != ambe2c.PairBits {
-		return p.Pair4000.Transport(f)
-	}
-	u, chk, raw := p.SplitSoft(f.Bits, f.Soft)
-	return voice.Unit{Data: u, Check: chk, Raw: raw}, true, nil
-}
-
 type audioBuf struct {
 	mu  sync.Mutex
 	pcm []int16

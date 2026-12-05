@@ -22,10 +22,11 @@ const (
 	Calls     Kind = "calls.txt"
 	TCH       Kind = "tch.bin"
 	TCHIdx    Kind = "tch.idx"
+	TCHSoft   Kind = "tch.soft"
 	Raw       Kind = "raw.bin"
 )
 
-var kinds = []Kind{AudioText, Calls, Audio, IQ, TCHIdx, TCH, Raw, Text}
+var kinds = []Kind{AudioText, Calls, Audio, IQ, TCHSoft, TCHIdx, TCH, Raw, Text}
 
 var legacy = []struct {
 	suffix string

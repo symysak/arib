@@ -78,7 +78,8 @@ type Demod struct {
 	tN   int
 	phErrAcc float64
 	phErrN   int
-	eq cma
+	eq     cma
+	eqHold bool
 	coarseBuf  []complex64
 	coarseDone bool
 	coarseHz   float64
@@ -87,6 +88,7 @@ type Demod struct {
 
 func New(cfg Config) *Demod {
 	d := &Demod{cfg: cfg, cfoRot: 1, magScale: 1}
+	d.eq.track = true
 	d.nco = newNCO(cfg.OffsetHz, cfg.SampleRate)
 	factor := int(cfg.SampleRate / (2 * FsSym))
 	if factor < 1 {
@@ -105,6 +107,8 @@ func New(cfg Config) *Demod {
 func (d *Demod) CFOHz() float64 { return d.cfoCycles * SymbolRate }
 
 func (d *Demod) CoarseHz() float64 { return d.coarseHz }
+
+func (d *Demod) SetLocked(locked bool) { d.eqHold = !locked }
 
 func (d *Demod) MeanPhaseErrorDeg() float64 {
 	if d.phErrN == 0 {
@@ -174,6 +178,9 @@ func (d *Demod) drain() []Symbol {
 		h := ii - SamplesPerSymbol/2
 		half := cubic(c128(d.buf[h-1]), c128(d.buf[h]), c128(d.buf[h+1]), c128(d.buf[h+2]), frac)
 		s := cubic(c128(d.buf[ii-1]), c128(d.buf[ii]), c128(d.buf[ii+1]), c128(d.buf[ii+2]), frac)
+		if d.eqHold {
+			d.eq.n = 0
+		}
 		d.eq.push(half)
 		d.eq.push(s)
 		s = d.eq.step()
@@ -231,6 +238,8 @@ func (d *Demod) drain() []Symbol {
 const (
 	eqTaps = 21
 	eqMu = 2e-3
+	eqMuTrack = 5e-4
+	eqAcqSyms = 8000
 	eqPowAlpha = 1e-3
 	eqMaxNorm = 8
 )
@@ -240,11 +249,14 @@ type cma struct {
 	x    [eqTaps]complex128
 	pow  float64
 	init bool
+	track bool
+	n     int
 }
 
 func (e *cma) reset() {
 	e.w = [eqTaps]complex128{}
 	e.w[eqTaps/2] = 1
+	e.n = 0
 }
 
 func (e *cma) push(v complex128) {
@@ -266,7 +278,13 @@ func (e *cma) step() complex128 {
 	for k := range e.w {
 		o += e.w[k] * e.x[k]
 	}
-	g := complex(eqMu*(real(o)*real(o)+imag(o)*imag(o)-1), 0) * o
+	mu := eqMu
+	if e.track && e.n >= eqAcqSyms {
+		mu = eqMuTrack
+	} else {
+		e.n++
+	}
+	g := complex(mu*(real(o)*real(o)+imag(o)*imag(o)-1), 0) * o
 	var n2 float64
 	for k := range e.w {
 		e.w[k] -= g * cmplx.Conj(e.x[k])

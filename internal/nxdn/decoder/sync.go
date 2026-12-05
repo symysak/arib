@@ -20,6 +20,10 @@ const (
 	maxInertia = 2
 	minDev = 80.0
 	maxDev = 900.0
+	timingGain = 0.4
+	devGain    = 0.3
+	dcGain     = 0.3
+	smoothMaxStep = 3.0
 )
 
 var swNorm = func() float64 {

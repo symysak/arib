@@ -157,6 +157,7 @@ type Stats struct {
 	Slots, SWFound, Locks, Losses int
 	CACOK, CACTotal               int
 	CACSearched                   int
+	CACList                       int
 	SACCHOK, SACCHTotal           int
 	FACCHOK                       int
 	SBOK, SBTotal                 int
@@ -208,6 +209,7 @@ func word(b []uint8, p, n int) uint32 {
 }
 
 func (d *Decoder) Feed(x []complex64) []Slot {
+	d.demod.SetLocked(d.locked)
 	for _, s := range d.demod.Process(x) {
 		xb, yb := s.Bits()
 		sx, sy := s.Soft()
@@ -398,6 +400,18 @@ func (d *Decoder) slot() (Slot, bool) {
 			u = *cacTry
 		} else {
 			u = d.decodeCAC(st, s, soft)
+		}
+		if !u.OK {
+			init := l1.InitAllOnes
+			if d.cfg.Dialect.CACInits != nil {
+				init = st.cacInit
+			}
+			if init >= 0 {
+				if v := l1.DecodeCACAt(soft, init, l1.ListSize); v.OK {
+					u = v
+					d.Stats.CACList++
+				}
+			}
 		}
 		d.Stats.CACTotal++
 		if u.OK {

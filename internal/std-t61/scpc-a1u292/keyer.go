@@ -1,5 +1,7 @@
 package scpca1u292
 
+import "github.com/symysak/arib/internal/std-t61/fec"
+
 const (
 	IdleMaxErr = 3
 	Hold = 16
@@ -47,7 +49,7 @@ func (k *Keyer) Feed(it Item) []Decoded {
 		return nil
 	}
 	if k.decided {
-		r := Decode(it.TCH1, it.Soft, k.wc)
+		r := DecodeList(it.TCH1, it.Soft, k.wc, fec.ListSize)
 		if r.OK {
 			k.misses = 0
 		} else if k.misses++; !k.fixed && k.misses >= LoseAfter {
@@ -81,7 +83,7 @@ func (k *Keyer) decide(wc int) []Decoded {
 	k.wc, k.decided, k.misses = wc, true, 0
 	out := make([]Decoded, 0, len(k.held))
 	for _, h := range k.held {
-		out = append(out, Decoded{h, Decode(h.TCH1, h.Soft, wc)})
+		out = append(out, Decoded{h, DecodeList(h.TCH1, h.Soft, wc, fec.ListSize)})
 	}
 	k.held = nil
 	return out
