@@ -108,6 +108,7 @@ type stationState struct {
 	prof profileState
 	a1 *a1Data
 	ctl *a1Ctl
+	f107 *f107Data
 }
 
 func New(cfg Config) *Pipeline {
@@ -638,6 +639,7 @@ func (p *Pipeline) onFrame(s *stationState, f dec.Frame) {
 		p.addLogFor(sb.Idx, "call", "%.4f MHz 同期バースト %s %s", sb.MHz, sb.ID, sb.Text)
 	}
 	u := a1Res{U: p.onA1U(s, f), Ctl: p.onA1Ctl(s, f)}
+	p.onF107(s, f)
 	if why := l1Why(f, richChanged, sb != nil); why != "" || (p.l1All && sel) {
 		if why == "" {
 			why = "全フレーム表示"

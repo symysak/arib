@@ -28,16 +28,20 @@ func read(b []uint8) l3.MakerInfo {
 		kind = "全体"
 	case ct == 4:
 		kind = "個別"
+	case ct != 0:
+		kind = "呼"
 	}
-	m := l3.MakerInfo{What: "選択呼出のヘッダ", Kind: kind, Src: src, Dst: dst, Status: -1}
-	dstText := fmt.Sprintf("%d", dst)
+	m := l3.MakerInfo{What: "選択呼出のヘッダ", Kind: kind, Status: -1}
+	m.Src, m.SrcText, _ = ID(src)
+	m.Dst, m.DstText, _ = ID(dst)
+	dstText := m.DstText
 	if dst == 0xFFFF {
-		dstText = "0xFFFF（全体）"
+		dstText = "FFFF（全体）"
 	}
 	m.Rows = []l3.Row{
-		{Name: "通話種別（ビット 20–22）", Bits: bits(b, 20, 3), Text: fmt.Sprintf("%d（4 = 個別。宛先が全体なら全体呼出）", ct)},
-		{Name: "ID 1 = 送信元（24–39）", Bits: bits(b, 24, 16), Text: fmt.Sprintf("%d", src)},
-		{Name: "ID 2 = 宛先（40–55）", Bits: bits(b, 40, 16), Text: dstText},
+		{Name: "通話種別（ビット 20–22）", Bits: bits(b, 20, 3), Text: ctText(b, ct)},
+		{Name: "ID 1 = 送信元（24–39）", Bits: bits(b, 24, 16), Text: idNote(src, m.SrcText)},
+		{Name: "ID 2 = 宛先（40–55）", Bits: bits(b, 40, 16), Text: idNote(dst, dstText)},
 	}
 	if rest := l3.BitsOf(b, 56, 16); rest != 0 {
 		m.Rows = append(m.Rows, l3.Row{Name: "残り 16 ビット（56–71）", Bits: bits(b, 56, 16), Text: fmt.Sprintf("0x%04X（いつもは 0）", rest)})
@@ -91,6 +95,32 @@ func (reader) Plain(b [10]byte, ctx l3.MakerCtx) bool {
 		return false
 	}
 	return true
+}
+
+func ctText(b []uint8, ct int) string {
+	t := fmt.Sprintf("%d（4 = 個別・0 = グループ。宛先が全体なら全体呼出）", ct)
+	if l3.BitsOf(b, 18, 6)&^8 != 0 {
+		t += "。ビット 18–23 が 000000・001000 のどちらでもない（知られていない形）"
+	}
+	return t
+}
+
+func ID(v int) (n int, text string, ok bool) {
+	for s := 12; s >= 0; s -= 4 {
+		d := v >> s & 0xF
+		if d > 9 {
+			return v, fmt.Sprintf("%04X", v), false
+		}
+		n = n*10 + d
+	}
+	return n, fmt.Sprintf("%04d", n), true
+}
+
+func idNote(v int, text string) string {
+	if _, _, ok := ID(v); ok || v == 0xFFFF {
+		return text
+	}
+	return text + "（BCD でない）"
 }
 
 func bits(b []uint8, at, n int) string {

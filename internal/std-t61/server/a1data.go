@@ -14,6 +14,7 @@ import (
 	"github.com/symysak/arib/internal/rec"
 	dec "github.com/symysak/arib/internal/std-t61/decoder"
 	"github.com/symysak/arib/internal/std-t61/l1"
+	scpca1u116 "github.com/symysak/arib/internal/std-t61/scpc-a1u116"
 	scpca1u264 "github.com/symysak/arib/internal/std-t61/scpc-a1u264"
 	scpca1u292 "github.com/symysak/arib/internal/std-t61/scpc-a1u292"
 )
@@ -33,6 +34,9 @@ type a1Data struct {
 	k264    *scpca1u264.Keyer
 	rd264   *data.Station
 	rd212   *data.Station
+	k116    *scpca1u116.Keyer
+	rd116   *data.Station
+	ok116   bool
 	use212  bool
 	wc212   int
 	known   int
@@ -45,7 +49,7 @@ type a1Data struct {
 
 const URawRepeatSec = 600
 
-var uChannels = []data.Channel{scpca1u292.Channel, scpca1u264.Channel, scpca1u264.DataChannel}
+var uChannels = []data.Channel{scpca1u292.Channel, scpca1u264.Channel, scpca1u264.DataChannel, scpca1u116.Channel, scpca1u116.SyncChannel}
 
 func CheckDataFormat(name string) error {
 	err := data.Valid(uChannels[0], name)
@@ -87,7 +91,8 @@ func (p *Pipeline) newA1Data(mhz float64) *a1Data {
 	spec212 := dataSpec(scpca1u264.DataChannel, p.cfg.DataFormat)
 	a := &a1Data{key: scpca1u292.NewKeyer(wc, hint), rd: data.NewStation(scpca1u292.Channel, dataSpec(scpca1u292.Channel, p.cfg.DataFormat)),
 		k264: scpca1u264.NewKeyer(-1, -1), rd264: data.NewStation(scpca1u264.Channel, dataSpec(scpca1u264.Channel, p.cfg.DataFormat)),
-		rd212: data.NewStation(scpca1u264.DataChannel, spec212), use212: !strings.EqualFold(spec212, data.Off)}
+		rd212: data.NewStation(scpca1u264.DataChannel, spec212), use212: !strings.EqualFold(spec212, data.Off),
+		k116: scpca1u116.NewKeyer(wc, hint), rd116: data.NewStation(scpca1u116.Channel, dataSpec(scpca1u116.Channel, p.cfg.DataFormat))}
 	if wc > 0 {
 		a.known = wc
 	} else if hint > 0 {
@@ -130,6 +135,7 @@ func (p *Pipeline) readU212(s *stationState, a *a1Data, f dec.Frame, route strin
 type uRes struct {
 	U292 *scpca1u292.Result
 	U264 *scpca1u264.Result
+	U116 *scpca1u116.Result
 }
 
 func (p *Pipeline) onA1U(s *stationState, f dec.Frame) uRes {
@@ -146,6 +152,30 @@ func (p *Pipeline) onA1U(s *stationState, f dec.Frame) uRes {
 		route = "直接"
 	}
 	var out uRes
+	_, d264pre := a.k264.WC()
+	if !a.ok292 && !d264pre && a.wc212 == 0 {
+		if res, ok := a.k116.Feed(f.TCH1Soft, f.TCH1); ok {
+			a.ok116 = true
+			out.U116 = &res
+			rd, ch := a.rd116, scpca1u116.Channel
+			if res.Sync {
+				ch = scpca1u116.SyncChannel
+			}
+			for _, ev := range rd.Read(data.Frame{Ch: ch, No: f.Number, TimeSec: f.TimeSec, Bits: res.Info, Route: route, Idle: r.IsIdleLine()}) {
+				p.onDataEvent(s, ev)
+			}
+			p.mu.Lock()
+			s.st.Ext["u_key"] = fmt.Sprintf("%s wc=%d（音声・制御語と同じ値）", res.Name(), res.WC)
+			if n := rd.Format(); n != "" {
+				s.st.Ext["data_format"] = n
+			}
+			s.dirty = true
+			p.mu.Unlock()
+		}
+		if a.ok116 {
+			return out
+		}
+	}
 	u292OK := false
 	d292 := a.ok292
 	_, d264 := a.k264.WC()

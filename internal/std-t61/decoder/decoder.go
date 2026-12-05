@@ -64,6 +64,7 @@ type Frame struct {
 	NV2    *l1.FACCHUnit
 	NV2Msg []byte
 	SB     *l1.SyncBurst
+	SBPI []float32
 	TCH []uint8
 	TCHSoft []float32
 	TCHInit int
@@ -730,6 +731,7 @@ func (d *Decoder) decodeFrame(start int64, sw *l1.SyncWord, swErr int, fly bool)
 		if sw.Uplink {
 			init = d.uplinkTrafficScramble(f.RICH)
 		}
+		f.SBPI = append([]float32(nil), soft[l1.SBPIStr:l1.SBPIEnd]...)
 		ds := l1.DescrambleSyncBurst(soft, init)
 		sb := l1.DecodeSyncBurst(ds)
 		if sw.Uplink {

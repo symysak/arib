@@ -294,6 +294,14 @@ func buildA1Tree(f dec.Frame, a a1Res) []Node {
 				scpca1u264.Name, u.WC, u.ZeroErr)},
 			Node{Label: "検査 28 ビット", Value: bitString(u.Check), Note: "本体から XOR で決まるが作りは未詳"})
 	}
+	if u := u.U116; u != nil {
+		label, note := "本体 128 ビット（データ 116 + CRC-12）", "3 区画（10・10・8 列）→ K=7・終端 → 40 + 40 + 48"
+		if u.Sync {
+			label, note = "本体 112 ビット（データ 100 + CRC-12）", "頭 44 ビットの同期の後の 2 区画（9 列）→ K=7・終端 → 56 + 56"
+		}
+		tch.Children = append(tch.Children, Node{Label: label, Value: fmt.Sprintf("%X", bitpack.ToBytes(u.Info)),
+			Note: fmt.Sprintf("伝送路 %s（PN(9,5) wc=%d をチャネルビットに → %s。CRC-12 の多項式 0x%03X）。区画ごとの訂正 %v", u.Name(), u.WC, note, u.Poly, u.Errs)})
+	}
 	if c := a.Ctl; c != nil {
 		v := "CRC 不一致（鍵がまだ決まらないか壊れた枚）"
 		if c.OK {

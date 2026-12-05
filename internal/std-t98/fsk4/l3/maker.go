@@ -17,6 +17,7 @@ type MakerInfo struct {
 	What string
 	Kind     string
 	Src, Dst int
+	SrcText, DstText string
 	Name string
 	Status     int
 	StatusText string
@@ -29,20 +30,27 @@ func (m MakerInfo) CallText() string {
 	if m.Src < 0 && m.Dst < 0 {
 		return ""
 	}
-	id := func(n int) string {
-		if n < 0 {
-			return "?"
-		}
-		return fmt.Sprintf("%d", n)
-	}
 	k := m.Kind
 	if k == "" {
 		k = "呼"
 	}
 	if m.Kind == "全体" || m.Dst < 0 {
-		return k + " " + id(m.Src)
+		return k + " " + m.SrcID()
 	}
-	return fmt.Sprintf("%s %s → %s", k, id(m.Src), id(m.Dst))
+	return fmt.Sprintf("%s %s → %s", k, m.SrcID(), m.DstID())
+}
+
+func (m MakerInfo) SrcID() string { return idText(m.Src, m.SrcText) }
+func (m MakerInfo) DstID() string { return idText(m.Dst, m.DstText) }
+
+func idText(n int, text string) string {
+	switch {
+	case text != "":
+		return text
+	case n < 0:
+		return "?"
+	}
+	return fmt.Sprintf("%d", n)
 }
 
 type MakerReader interface {
@@ -121,15 +129,25 @@ func (m Message) MakerDefBits() []uint8 {
 	return out
 }
 
-func DescrambleNV2(b [10]byte, key, half int) [10]byte {
-	ks := scramble.Keystream(uint16(key), 80*(half+1))[80*half:]
+func NV2Start(half int, tch1Voice bool) int {
+	switch {
+	case half == 0:
+		return 0
+	case tch1Voice:
+		return 98
+	}
+	return 80
+}
+
+func DescrambleNV2(b [10]byte, key, start int) [10]byte {
+	ks := scramble.Keystream(uint16(key), start+80)[start:]
 	for i, x := range ks {
 		b[i/8] ^= x << (7 - i%8)
 	}
 	return b
 }
 
-func FindNV2Key(b [10]byte, half int, ctx MakerCtx) (key int, f MakerFormat, ok bool) {
+func FindNV2Key(b [10]byte, start int, ctx MakerCtx) (key int, f MakerFormat, ok bool) {
 	var fs []MakerFormat
 	if g, ok := LookupMaker(ctx.Maker); ok {
 		fs = append(fs, g)
@@ -143,7 +161,7 @@ func FindNV2Key(b [10]byte, half int, ctx MakerCtx) (key int, f MakerFormat, ok 
 		r := g.New()
 		hit, hits := 0, 0
 		for k := 1; k <= 0x7FFF; k++ {
-			if r.Plain(DescrambleNV2(b, k, half), ctx) {
+			if r.Plain(DescrambleNV2(b, k, start), ctx) {
 				hit, hits = k, hits+1
 				if hits > 1 {
 					break

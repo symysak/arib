@@ -212,7 +212,7 @@ func (p *printer) frame(f decoder.Frame) {
 			} else {
 				line += fmt.Sprintf(" | %s 非音声 2 % X", name, b)
 				out = append(out, fmt.Sprintf("%s 非音声 2 % X", name, b))
-				out = append(out, p.nv2(b, i)...)
+				out = append(out, p.nv2(b, l3.NV2Start(i, mode == l1.ModeVoiceNV2))...)
 			}
 		case h.Kind == nxl1.HalfTCH && h.TCH != nil:
 			line += " | " + name + " 音声"
@@ -276,7 +276,7 @@ func (p *printer) maker(n int) l3.MakerReader {
 	return p.makers[n]
 }
 
-func (p *printer) nv2(b [10]byte, half int) []string {
+func (p *printer) nv2(b [10]byte, start int) []string {
 	if len(l3.Makers()) == 0 {
 		return nil
 	}
@@ -290,7 +290,7 @@ func (p *printer) nv2(b [10]byte, half int) []string {
 			key, ok = p.found[p.ctx.UC]
 		}
 		if !ok {
-			n, f, hit := l3.FindNV2Key(b, half, p.ctx)
+			n, f, hit := l3.FindNV2Key(b, start, p.ctx)
 			if !hit {
 				return nil
 			}
@@ -300,7 +300,7 @@ func (p *printer) nv2(b [10]byte, half int) []string {
 			key, p.found[p.ctx.UC] = n, n
 			out = append(out, fmt.Sprintf("  秘話鍵 %d を非音声 2 の 1 枚から当てた（UC %d・%s）", n, p.ctx.UC, f.Format))
 		}
-		b = l3.DescrambleNV2(b, key, half)
+		b = l3.DescrambleNV2(b, key, start)
 		out = append(out, fmt.Sprintf("  外した非音声 2 % X（秘話鍵 %d）", b, key))
 	}
 	try := func(n int) bool {

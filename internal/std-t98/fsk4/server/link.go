@@ -303,7 +303,7 @@ func (k *link) Frame(f decoder.Frame, kd nxl1.Keyed) nx.Reading {
 		case h.Coded != nil && h.Coded.CRCOK:
 			b := nxl1.CodedBytes(h.Coded)
 			msgs = append(msgs, nv2Msg(f.TimeSec, mode.HalfName(i), b, k.tx.uc))
-			msgs = append(msgs, k.readNV2(f, mode.HalfName(i), i, b)...)
+			msgs = append(msgs, k.readNV2(f, mode.HalfName(i), l3.NV2Start(i, mode == l1.ModeVoiceNV2), b)...)
 		case h.Kind == nxl1.HalfTCH:
 			k.tx.voice++
 		}
@@ -552,7 +552,7 @@ func (k *link) makerCtx() l3.MakerCtx {
 	return l3.MakerCtx{Maker: k.tx.maker, UC: k.tx.uc, Call: k.tx.call}
 }
 
-func (k *link) readNV2(f decoder.Frame, ch string, half int, b [10]byte) []nx.MsgRec {
+func (k *link) readNV2(f decoder.Frame, ch string, start int, b [10]byte) []nx.MsgRec {
 	if len(l3.Makers()) == 0 {
 		return nil
 	}
@@ -565,7 +565,7 @@ func (k *link) readNV2(f decoder.Frame, ch string, half int, b [10]byte) []nx.Ms
 		}
 		if key == 0 && k.tx.keyTried < maxKeyTries {
 			k.tx.keyTried++
-			if n, mf, ok := l3.FindNV2Key(b, half, ctx); ok {
+			if n, mf, ok := l3.FindNV2Key(b, start, ctx); ok {
 				key, how = n, "当てた"
 				if ctx.UC >= 0 {
 					k.found[ctx.UC] = n
@@ -578,7 +578,7 @@ func (k *link) readNV2(f decoder.Frame, ch string, half int, b [10]byte) []nx.Ms
 		if key == 0 {
 			return nil
 		}
-		plain, note = l3.DescrambleNV2(b, key, half), fmt.Sprintf("秘話鍵 %d（%s）で外した", key, how)
+		plain, note = l3.DescrambleNV2(b, key, start), fmt.Sprintf("秘話鍵 %d（%s）で外した", key, how)
 	}
 	try := func(n int) (nx.MsgRec, bool) {
 		mf, r, ok := k.maker(n)
@@ -625,7 +625,7 @@ func (k *link) onMaker(f decoder.Frame, mf l3.MakerFormat, info l3.MakerInfo, ch
 	if info.Event {
 		ev := data.Event{Kind: data.KindMessage, No: f.No, TimeSec: f.TimeSec, Format: mf.Format, Label: info.Summary, Raw: append([]byte(nil), raw...)}
 		if info.Src >= 0 {
-			ev.From = fmt.Sprintf("ID %d", info.Src)
+			ev.From = "ID " + info.SrcID()
 		}
 		for _, r := range info.Rows {
 			ev.Rows = append(ev.Rows, data.Row{Name: r.Name, Bits: r.Bits, Text: r.Text})

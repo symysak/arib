@@ -104,7 +104,10 @@ func (p *Pipeline) profile(s *stationState) Profile {
 	}
 	if a := s.a1; a != nil {
 		wc264, d264 := a.k264.WC()
-		if wc, ok := a.key.WC(); ok && a.ok292 {
+		if wc, ok := a.k116.WC(); ok && a.ok116 {
+			impl = append(impl, "付録 1 U u116")
+			out.Keys = append(out.Keys, KV{"WC（データ U・u116）", fmt.Sprintf("%d（0x%03X）", wc, wc)})
+		} else if wc, ok := a.key.WC(); ok && a.ok292 {
 			impl = append(impl, "付録 1 U u292")
 			out.Keys = append(out.Keys, KV{"WC（データ U）", fmt.Sprintf("%d（0x%03X）", wc, wc)})
 		} else if a.wc212 > 0 {
@@ -116,6 +119,14 @@ func (p *Pipeline) profile(s *stationState) Profile {
 		} else if d264 {
 			impl = append(impl, "付録 1 U u264")
 			out.Keys = append(out.Keys, KV{"WC（データ U・u264）", fmt.Sprintf("%d（0x%03X）", wc264, wc264)})
+		}
+	}
+	if d := s.f107; d != nil && d.ok {
+		wc, _ := d.key.WC()
+		impl = append(impl, "本編 TCH データ f107")
+		out.Keys = append(out.Keys, KV{"WC（データ f107）", fmt.Sprintf("%d（0x%03X）", wc, wc)})
+		if d.grp >= 0 {
+			out.Keys = append(out.Keys, KV{"呼の番号（同期バーストの PI）", fmt.Sprintf("GRP %04d ID %04d", d.grp, d.id)})
 		}
 	}
 	if s.ctl != nil {
