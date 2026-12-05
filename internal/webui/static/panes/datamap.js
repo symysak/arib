@@ -31,7 +31,8 @@ export function init(store) {
   const body = document.getElementById('datamap-body');
   const sub = document.getElementById('datamap-sub');
   if (!pane || !body) return;
-  pane.style.display = 'none';
+  const always = pane.dataset.always === '1';
+  if (!always) pane.style.display = 'none';
 
   const mapDiv = el('div', { class: 'mapview' });
   const btnFit = el('button', { class: 'mapbtn', text: '全体表示' });
@@ -180,7 +181,17 @@ export function init(store) {
 
   function draw() {
     const every = all();
-    if (!every.length) return;
+    if (!every.length) {
+      shown = [];
+      syncList(list, [], (p) => p.from || `${p.mhz}`, makeRow);
+      if (layer) layer.clearLayers();
+      if (refLayer) refLayer.clearLayers();
+      if (always && window.L) {
+        ensureMap();
+        setText(sub, '位置はまだ来ていません');
+      }
+      return;
+    }
     pane.style.display = '';
     resolve();
     const evs = every.filter((p) => store.inScope(p.idx));
