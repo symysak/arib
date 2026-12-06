@@ -17,10 +17,9 @@ export function init(store) {
   const municipalityCell = (sc) => {
     if (!sc || !sc.locked) return '<span class="muted">-</span>';
     if (!sc.municipality_known) {
-      return `<span class="muted">${sc.municipality_label}</span>`
-        + ' <span class="muted tiny">（変換ルールが規格書 Annex 4 非開示のため未実装）</span>';
+      return `<span class="muted">${sc.municipality_label}</span>`;
     }
-    return `<b>${sc.municipality}</b>`
+    return `<b>${sc.municipality || sc.municipality_label}</b>`
       + ` <span class="muted tiny">コード ${sc.municipal_code}</span>`;
   };
 

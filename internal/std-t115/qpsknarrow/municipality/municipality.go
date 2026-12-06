@@ -11,8 +11,25 @@ type Info struct {
 }
 
 func CodeFromScramble(scramble int) (code int, ok bool) {
-	_ = scramble
-	return 0, false
+	if scramble <= 0 || scramble > 0xFFFF {
+		return 0, false
+	}
+	for k := 0; k < 8; k++ {
+		code |= (scramble >> (15 - k) & 1) << (2 * k)
+		code |= (scramble >> k & 1) << (2*k + 1)
+	}
+	return code, true
+}
+
+func ScrambleFromCode(code int) (scramble int, ok bool) {
+	if code <= 0 || code > 0xFFFF {
+		return 0, false
+	}
+	for k := 0; k < 8; k++ {
+		scramble |= (code >> (2 * k) & 1) << (15 - k)
+		scramble |= (code >> (2*k + 1) & 1) << k
+	}
+	return scramble, true
 }
 
 func FromScramble(scramble int) Info {
