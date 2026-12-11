@@ -41,7 +41,7 @@ func usage() {
   arib version
       バージョンと作者表示
 
-<入力>: 録音ファイル (.wav / .cf32 / .cu8)・sdrsharp://host:port・tcp://host:port・rtltcp://host:port
+<入力>: 録音ファイル (.wav / .cf32 / .cu8)・sdrsharp://host:port・sdrpp://host:port・tcp://host:port・rtltcp://host:port
 
 `, names())
 	fmt.Fprintln(os.Stderr, credit.Line())

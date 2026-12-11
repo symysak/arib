@@ -44,6 +44,7 @@ func Build(prog string, argv []string, stderr io.Writer) (*Setup, error) {
 <入力>:
   録音ファイル (.wav / .cf32 / .cu8)   実時間ペースで再生（-full-speed で全速。.cu8 は ,fs= が要る）
   sdrsharp://host:port                  同梱の SDR# プラグイン
+  sdrpp://host:port                     同梱の SDR++ モジュール（sdrsharp:// と同じ形式）
   tcp://host:port                       生 I/Q（,fs= と ,fmt= が要る）
   rtltcp://host:port                    rtl_tcp（@<中心> に同調する。,gain= で利得）
 

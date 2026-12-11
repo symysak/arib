@@ -38,6 +38,7 @@ func usage() {
 <入力>:
   録音ファイル (.wav / .cu8 / .cf32)      実時間ペースで再生（-full-speed で全速。名前から周波数が読めなければ @<MHz>）
   sdrsharp://host:port                     SDR# の同梱プラグイン（レート・形式・周波数は接続の中で伝わる）
+  sdrpp://host:port                        同梱の SDR++ モジュール（sdrsharp:// と同じ形式）
   tcp://host:port                          生 I/Q ストリーム（SDR++ など。,fs= と ,fmt= が要る）
   rtltcp://host:port                       rtl_tcp（@<中心 MHz> に同調する。,gain= で利得）
 
