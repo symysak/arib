@@ -23,6 +23,10 @@ type Input struct {
 	Control   Control
 }
 
+type Scoper interface {
+	Scope() (rx.Scope, error)
+}
+
 type AddKind struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
@@ -52,6 +56,14 @@ func (c engineControl) Status() (rx.Status, error) {
 		return rx.Status{}, err
 	}
 	return e.Status(), nil
+}
+
+func (c engineControl) Scope() (rx.Scope, error) {
+	e, err := c.eng()
+	if err != nil {
+		return rx.Scope{}, err
+	}
+	return e.Scope(), nil
 }
 
 func (c engineControl) Add(mhz float64) error {
@@ -104,6 +116,17 @@ func (c wideControl) Status() (rx.Status, error) {
 		return rx.Status{}, err
 	}
 	return w.Status(), nil
+}
+
+func (c wideControl) Scope() (rx.Scope, error) {
+	w, err := c.w()
+	if err != nil {
+		return rx.Scope{}, err
+	}
+	if w.NumInputs() == 0 {
+		return rx.Scope{}, ErrNoEngine
+	}
+	return w.Input(0).Scope(), nil
 }
 
 func (c wideControl) Add(mhz float64) error {
@@ -180,6 +203,11 @@ func (s *Server) routeControl() {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(st)
+	})
+	s.mux.HandleFunc("GET /api/engine/scope", func(w http.ResponseWriter, r *http.Request) {
+		if need(w, ctl) {
+			writeScope(w, ctl)
+		}
 	})
 	s.mux.HandleFunc("POST /api/engine/channels", func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
@@ -267,6 +295,11 @@ func (s *Server) routeInputs(inputs []Input) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(out)
 	})
+	s.mux.HandleFunc("GET /api/inputs/{id}/scope", func(w http.ResponseWriter, r *http.Request) {
+		if ctl, ok := find(w, r); ok {
+			writeScope(w, ctl)
+		}
+	})
 	s.mux.HandleFunc("POST /api/inputs/{id}/channels", func(w http.ResponseWriter, r *http.Request) {
 		ctl, ok := find(w, r)
 		if !ok {
@@ -336,6 +369,22 @@ func (s *Server) routeInputs(inputs []Input) {
 		}
 		done(w, ctl.SetGain(q.GainDB, q.AGC))
 	})
+}
+
+func writeScope(w http.ResponseWriter, ctl Control) {
+	sc, ok := ctl.(Scoper)
+	if !ok {
+		http.Error(w, "この入力は眺めを出さない", http.StatusNotFound)
+		return
+	}
+	v, err := sc.Scope()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {

@@ -26,6 +26,7 @@ type InputConfig struct {
 	CenterHz   float64
 	GainDB     float64
 	AGC        bool
+	PPM        float64
 	Scan ScanConfig
 	Open func(o iqsrc.Options) (iqsrc.Source, error)
 }
@@ -70,12 +71,12 @@ type wideMsg struct {
 func NewWide(std Standard, cfg Config) *Wide {
 	w := &Wide{std: std, cfg: cfg, ids: newIDTable(cfg.IDBase)}
 	first := InputConfig{Label: cfg.Label, Source: cfg.Source, SampleRate: cfg.SampleRate, Format: cfg.Format, CenterHz: cfg.CenterHz,
-		GainDB: cfg.GainDB, AGC: cfg.AGC, Scan: cfg.Scan, Open: cfg.Open}
+		GainDB: cfg.GainDB, AGC: cfg.AGC, PPM: cfg.PPM, Scan: cfg.Scan, Open: cfg.Open}
 	all := append([]InputConfig{first}, cfg.Inputs...)
 	for i, ic := range all {
 		c := cfg
-		c.Source, c.SampleRate, c.Format, c.CenterHz, c.GainDB, c.AGC, c.Scan, c.Open =
-			ic.Source, ic.SampleRate, ic.Format, ic.CenterHz, ic.GainDB, ic.AGC, ic.Scan, ic.Open
+		c.Source, c.SampleRate, c.Format, c.CenterHz, c.GainDB, c.AGC, c.PPM, c.Scan, c.Open =
+			ic.Source, ic.SampleRate, ic.Format, ic.CenterHz, ic.GainDB, ic.AGC, ic.PPM, ic.Scan, ic.Open
 		c.Channels, c.Ledger, c.Inputs, c.Preset = nil, nil, nil, nil
 		if i > 0 {
 			c.FollowVFO = false
@@ -289,7 +290,7 @@ func (w *Wide) Run(ctx context.Context) error {
 		ecCopy := ec
 		in.open = func() (iqsrc.Source, error) {
 			opts := iqsrc.Options{SampleRate: ecCopy.SampleRate, Format: ecCopy.Format, FreqHz: ecCopy.CenterHz, GainDB: ecCopy.GainDB,
-				AGC: ecCopy.AGC, Realtime: ecCopy.Realtime, Speed: ecCopy.Speed}
+				AGC: ecCopy.AGC, PPM: ecCopy.PPM, Realtime: ecCopy.Realtime, Speed: ecCopy.Speed}
 			if ecCopy.Open != nil {
 				return ecCopy.Open(opts)
 			}
@@ -298,6 +299,7 @@ func (w *Wide) Run(ctx context.Context) error {
 		src, err := in.open()
 		if err != nil {
 			if i == 0 {
+				lg.Printf("%s を開けない: %v", in.label, err)
 				return err
 			}
 			return fmt.Errorf("%s: %w", in.label, err)
@@ -596,6 +598,11 @@ func (w *Wide) reader(in *wideInput, src iqsrc.Source, all chan<- wideMsg, stopp
 		return front.Prepare(iq)
 	}
 	var quietSince time.Time
+	var dropSeen int64
+	var lostSeen float64
+	var lostAt time.Time
+	var dropAt time.Time
+	const dropEvery = 10 * time.Second
 	send(wideMsg{src: src})
 	for {
 		if in.token != nil {
@@ -624,6 +631,7 @@ func (w *Wide) reader(in *wideInput, src iqsrc.Source, all chan<- wideMsg, stopp
 		}
 		iq, err := src.Read(chunk)
 		at := time.Now()
+		in.e.observeScope(iq)
 		if stopping.Load() {
 			send(wideMsg{end: true})
 			return
@@ -637,6 +645,28 @@ func (w *Wide) reader(in *wideInput, src iqsrc.Source, all chan<- wideMsg, stopp
 			stall = NewStallMeter(rate)
 			send(wideMsg{src: src, data: true})
 			continue
+		}
+		if d, ok := src.(interface{ Drops() int64 }); ok && time.Since(dropAt) >= dropEvery {
+			n := d.Drops()
+			if n < dropSeen {
+				dropSeen = 0
+			}
+			if n > dropSeen {
+				lg.Printf("%s: 処理が追いつかず入力の塊を %d 個捨てた（CPU が足りない。局を減らすかレートを下げる）", in.label, n-dropSeen)
+				dropSeen = n
+			}
+			dropAt = time.Now()
+		}
+		if l, ok := src.(interface{ LostSec() float64 }); ok && time.Since(lostAt) >= dropEvery {
+			lostAt = time.Now()
+			v := l.LostSec()
+			if v < lostSeen {
+				lostSeen = 0
+			}
+			if v-lostSeen >= 0.001 {
+				lg.Printf("%s: 入力の中で標本が約 %.0f ms 欠けた（読みが追いつかない。CPU が足りない）", in.label, 1000*(v-lostSeen))
+				lostSeen = v
+			}
 		}
 		if len(iq) > 0 {
 			quietSince = time.Time{}

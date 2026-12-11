@@ -50,6 +50,7 @@ type InputSpec struct {
 	AGC        bool
 	SampleRate float64
 	Format     string
+	PPM float64
 	Scan  *bool
 	Label string
 }
@@ -95,8 +96,14 @@ func ParseInput(v string) (InputSpec, error) {
 			in.Scan = &b
 		case "label":
 			in.Label = val
+		case "ppm":
+			q, err := strconv.ParseFloat(val, 64)
+			if err != nil || q < -200 || q > 200 {
+				return in, fmt.Errorf("-input %q: ppm=%q が読めない（±200 まで）", v, val)
+			}
+			in.PPM = q
 		default:
-			return in, fmt.Errorf("-input %q: %q が分からない（gain= / agc / fs= / fmt= / scan / noscan / label=）", v, k)
+			return in, fmt.Errorf("-input %q: %q が分からない（gain= / agc / fs= / fmt= / ppm= / scan / noscan / label=）", v, k)
 		}
 	}
 	return in, nil
@@ -116,7 +123,7 @@ func (l *Live) InputConfigs() []rx.InputConfig {
 			continue
 		}
 		ic := rx.InputConfig{Label: in.Label, Source: in.Source, SampleRate: in.SampleRate, Format: inputFormat(in),
-			CenterHz: in.CenterMHz * 1e6, GainDB: l.defGain, AGC: in.AGC || (!in.GainSet && l.defAGC), Scan: l.Scan}
+			CenterHz: in.CenterMHz * 1e6, GainDB: l.defGain, AGC: in.AGC || (!in.GainSet && l.defAGC), PPM: in.PPM, Scan: l.Scan}
 		if in.GainSet {
 			ic.GainDB = in.GainDB
 		}
@@ -127,6 +134,13 @@ func (l *Live) InputConfigs() []rx.InputConfig {
 		out = append(out, ic)
 	}
 	return out
+}
+
+func (l *Live) primaryPPM() float64 {
+	if len(l.Inputs) == 0 {
+		return 0
+	}
+	return l.Inputs[0].PPM
 }
 
 func (l *Live) Label() string {
@@ -161,8 +175,8 @@ func (l *Live) Register(fs *flag.FlagSet, d LiveDefaults) {
 	if d.CentersName != "" {
 		centers = "。中心を省くと" + d.CentersName
 	}
-	fs.Func("input", "入力（何度でも。1 本目が主の入力、2 本目以降の SDR で帯域を広げる）: <入力>[@<中心 MHz>][,gain=<dB>][,agc][,fs=<Hz>][,fmt=<形式>][,scan|noscan][,label=<名前>]。"+
-		"<入力> は rtltcp://host:port（rtl_tcp。中心に同調する）・sdrsharp://host:port（SDR# プラグイン。中心は省ける）・tcp://host:port（生 I/Q。fs= と fmt= が要る）・録音ファイル"+
+	fs.Func("input", "入力（何度でも。1 本目が主の入力、2 本目以降の SDR で帯域を広げる）: <入力>[@<中心 MHz>][,gain=<dB>][,agc][,fs=<Hz>][,fmt=<形式>][,ppm=<受信機のずれ>][,scan|noscan][,label=<名前>]。"+
+		"<入力> は rtltcp://host:port（rtl_tcp。中心に同調する）・pluto://[host[:port]]（ADALM-PLUTO の iiod。既定 192.168.2.1・fs= 既定 4 MS/s・中心に同調する）・sdrsharp://host:port（SDR# プラグイン。中心は省ける）・sdrpp://host:port（SDR++ モジュール。sdrsharp:// と同じ）・tcp://host:port（生 I/Q。fs= と fmt= が要る）・録音ファイル"+
 		"（中心は名前の …_<Hz>Hz / …_<MHz>MHz から読めれば省ける）。fmt は cf32（既定）/ s16 / cu8。"+defaults+"。"+
 		"-channels も -scan も無く入力が 1 本なら、その中心が受信する局"+centers+"。"+
 		"局は帯域に入る入力のうち端から余裕のあるもので受ける。走査は書かなければ -scan に倣う", func(v string) error {
@@ -283,18 +297,18 @@ func (l *Live) plan(keys ...string) (Plan, error) {
 	if f == 0 && !iqsrc.IsNetwork(src) {
 		f = FreqFromName(src)
 	}
-	if f == 0 && strings.HasPrefix(src, "rtltcp://") && len(l.Centers) > 0 {
+	if f == 0 && iqsrc.Tunable(src) && len(l.Centers) > 0 {
 		f = l.Centers[0]
 	}
-	if f == 0 && strings.HasPrefix(src, "rtltcp://") && l.UsePreset && !empty && len(chans) == 0 {
+	if f == 0 && iqsrc.Tunable(src) && l.UsePreset && !empty && len(chans) == 0 {
 		lo, hi := l.Preset[0], l.Preset[0]
 		for _, p := range l.Preset {
 			lo, hi = min(lo, p), max(hi, p)
 		}
 		f = (lo + hi) / 2
 	}
-	if strings.HasPrefix(src, "rtltcp://") && f == 0 {
-		return Plan{}, fmt.Errorf("-input %s: rtl_tcp には中心の周波数が要る（%s@<中心 MHz>）", src, src)
+	if iqsrc.Tunable(src) && f == 0 {
+		return Plan{}, fmt.Errorf("-input %s: 受信機（rtl_tcp・Pluto）には中心の周波数が要る（%s@<中心 MHz>）", src, src)
 	}
 	l.FreqMHz = f
 	for i := 1; i < len(l.Inputs); i++ {
@@ -328,7 +342,7 @@ func (l *Live) plan(keys ...string) (Plan, error) {
 
 func (l *Live) Engine(p Plan) rx.Config {
 	return rx.Config{Source: p.Source, Label: l.Label(), SampleRate: l.SampleRate, Format: l.Format, CenterHz: p.CenterHz,
-		GainDB: l.GainDB, AGC: l.AGC, LogDir: l.LogDir, System: l.System, Channels: p.MHz(), Scan: l.Scan,
+		GainDB: l.GainDB, AGC: l.AGC, PPM: l.primaryPPM(), LogDir: l.LogDir, System: l.System, Channels: p.MHz(), Scan: l.Scan,
 		Realtime: !l.FullSpeed, Speed: l.Speed, FollowVFO: p.FollowVFO && len(l.Inputs) <= 1, AllowEmpty: p.Empty, Preset: l.PresetFor(p),
 		Inputs: l.InputConfigs(), JitterSec: l.InputJitterSec}
 }

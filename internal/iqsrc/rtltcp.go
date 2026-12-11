@@ -16,6 +16,7 @@ const (
 	rtlCmdSetSampleRate = 0x02
 	rtlCmdSetGainMode   = 0x03
 	rtlCmdSetGain       = 0x04
+	rtlCmdSetFreqCorr   = 0x05
 	rtlCmdSetAGCMode    = 0x08
 )
 
@@ -26,12 +27,18 @@ type rtlSource struct {
 	feed *tuneFeed
 }
 
-func openRtlTCP(host string, port int, spec string, fs, freqHz, gainDB float64, agc bool) (*rtlSource, error) {
+func openRtlTCP(host string, port int, spec string, fs, freqHz, gainDB float64, agc bool, ppm float64) (*rtlSource, error) {
 	s, err := newSocket(host, port, fs, "cu8", spec, rtlReadHeader)
 	if err != nil {
 		return nil, err
 	}
 	r := &rtlSource{socketSource: s, fs: fs, feed: newTuneFeed()}
+	if ppm != 0 {
+		if err := r.sendInt(rtlCmdSetFreqCorr, -math.Round(ppm)); err != nil {
+			r.Close()
+			return nil, err
+		}
+	}
 	if err := r.init(freqHz, gainDB, agc); err != nil {
 		r.Close()
 		return nil, err

@@ -1,5 +1,6 @@
 import { CLOCK_TICK_MS } from '../ui.js';
 import { el, setText, setClass, syncList } from '../dom.js';
+import { mountScope } from '../scope.js';
 
 export function init(_store) {
   const body = document.getElementById('settings-body');
@@ -60,13 +61,29 @@ export function init(_store) {
     const addRow = el('div', { class: 'row' }, [addIn, kindSel, addBtn]);
     const paneEl = document.getElementById('pane-settings');
     if (paneEl && paneEl.dataset.fixedChannels !== undefined) addRow.style.display = 'none';
+    const slider = el('input', { type: 'range', min: '-3', max: '71', step: '0.1', style: 'flex:1;min-width:8em' });
+    const sliderVal = el('span', { class: 'tiny mono', style: 'width:5em' });
+    const scopeBox = el('div', { class: 'scope-box' });
     const box = el('div', {}, [
       head, kv,
       el('div', { class: 'row' }, [tuneIn, tuneBtn, gainIn, el('label', { class: 'tiny' }, [agcIn, ' AGC']), gainBtn]),
+      el('div', { class: 'row' }, [el('span', { class: 'tiny muted', text: '利得' }), slider, sliderVal]),
+      scopeBox,
       addRow,
       list, empty,
     ]);
-    const b = { id, box, head, title, v, tuneIn, tuneBtn, gainIn, agcIn, gainBtn, addIn, kindSel, addBtn, list, empty, first: true, label: '' };
+    const b = { id, box, head, title, v, tuneIn, tuneBtn, gainIn, agcIn, gainBtn, addIn, kindSel, addBtn, list, empty, first: true, label: '', slider, sliderVal };
+    b.scope = mountScope(scopeBox, id, { height: 110 });
+    let gainTimer = 0;
+    const sendGain = () => {
+      clearTimeout(gainTimer);
+      gainTimer = setTimeout(() => {
+        gainIn.value = slider.value;
+        act(`${b.label}利得 ${slider.value} dB`, 'POST', `${base}/gain`, { gain_db: Number(slider.value), agc: agcIn.checked });
+      }, 150);
+    };
+    slider.addEventListener('input', () => { setText(sliderVal, `${Number(slider.value).toFixed(1)} dB`); sendGain(); });
+    agcIn.addEventListener('change', sendGain);
     tuneBtn.addEventListener('click', () => {
       const mhz = Number(tuneIn.value);
       if (!(mhz > 0)) { say('中心の周波数 [MHz] を入れてください', true); return; }
@@ -114,7 +131,7 @@ export function init(_store) {
     setText(b.v.center, `${(st.center_hz / 1e6).toFixed(4)} MHz`);
     setText(b.v.gain, st.agc ? 'AGC' : `${st.gain_db.toFixed(1)} dB`);
     setText(b.v.ctl, st.controllable ? '同調・利得を変えられる' : 'この入力は同調・利得を変えられない（局の追加と削除はできる）');
-    b.tuneBtn.disabled = b.gainBtn.disabled = !st.controllable || st.done;
+    b.tuneBtn.disabled = b.gainBtn.disabled = b.slider.disabled = !st.controllable || st.done;
     b.addBtn.disabled = st.done;
     const kinds = it.kinds || [];
     b.kindSel.style.display = kinds.length ? '' : 'none';
@@ -125,6 +142,8 @@ export function init(_store) {
       b.tuneIn.value = (st.center_hz / 1e6).toFixed(4);
       b.gainIn.value = st.gain_db.toFixed(1);
       b.agcIn.checked = !!st.agc;
+      b.slider.value = String(st.gain_db);
+      setText(b.sliderVal, `${st.gain_db.toFixed(1)} dB`);
       b.first = false;
     }
     const chans = st.channels || [];

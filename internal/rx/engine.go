@@ -25,6 +25,7 @@ type Config struct {
 	CenterHz float64
 	GainDB   float64
 	AGC      bool
+	PPM float64
 	LogDir string
 	System string
 	LogOut io.Writer
@@ -80,6 +81,7 @@ type Engine struct {
 	read int64
 	wg   sync.WaitGroup
 	src iqsrc.Source
+	scope *scope
 	controllable, srcKnown bool
 	tuning     iqsrc.Tuning
 	haveTuning bool
@@ -97,7 +99,19 @@ type Engine struct {
 }
 
 func New(std Standard, cfg Config) *Engine {
-	return &Engine{std: std, cfg: cfg, band: &bandState{}, ids: map[int64]int{}, byID: map[int]*station{}, nextID: cfg.IDBase}
+	return &Engine{std: std, cfg: cfg, band: &bandState{}, ids: map[int64]int{}, byID: map[int]*station{}, nextID: cfg.IDBase, scope: newScope()}
+}
+
+func (e *Engine) Scope() Scope { return e.scope.Snapshot() }
+
+func (e *Engine) observeScope(iq []complex64) {
+	if len(iq) == 0 {
+		return
+	}
+	e.mu.Lock()
+	rate, center, gain, agc := e.rate, e.cfg.CenterHz, e.cfg.GainDB, e.cfg.AGC
+	e.mu.Unlock()
+	e.scope.observe(iq, rate, center, gain, agc)
 }
 
 func (e *Engine) queueLen() int {
@@ -265,7 +279,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	}
 	openSrc := func() (iqsrc.Source, error) {
 		opts := iqsrc.Options{SampleRate: o.SampleRate, Format: o.Format,
-			FreqHz: o.CenterHz, GainDB: o.GainDB, AGC: o.AGC, Realtime: o.Realtime, Speed: o.Speed}
+			FreqHz: o.CenterHz, GainDB: o.GainDB, AGC: o.AGC, PPM: o.PPM, Realtime: o.Realtime, Speed: o.Speed}
 		if o.Open != nil {
 			return o.Open(opts)
 		}
@@ -410,6 +424,7 @@ func (e *Engine) Run(ctx context.Context) error {
 			}
 		}
 		iq, err := src.Read(chunk)
+		e.observeScope(iq)
 		if stopping.Load() {
 			break
 		}

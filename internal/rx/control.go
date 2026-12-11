@@ -10,7 +10,7 @@ import (
 )
 
 
-var ErrNotControllable = errors.New("この入力は同調・利得を変えられない（rtltcp:// だけが対応）")
+var ErrNotControllable = errors.New("この入力は同調・利得を変えられない（rtltcp:// と pluto:// だけが対応）")
 
 var ErrNotRunning = errors.New("受信は終わっている")
 

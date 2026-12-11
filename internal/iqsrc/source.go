@@ -29,14 +29,15 @@ type Options struct {
 	FreqHz float64
 	GainDB float64
 	AGC bool
+	PPM float64
 	Realtime bool
 	Speed float64
 }
 
 func Open(spec string, o Options) (Source, error) {
 	switch {
-	case strings.HasPrefix(spec, "sdrsharp://"):
-		host, port, err := splitHostPort(strings.TrimPrefix(spec, "sdrsharp://"))
+	case framedScheme(spec) != "":
+		host, port, err := splitHostPort(strings.TrimPrefix(spec, framedScheme(spec)))
 		if err != nil {
 			return nil, err
 		}
@@ -56,6 +57,9 @@ func Open(spec string, o Options) (Source, error) {
 		}
 		return newSocket(host, port, o.SampleRate, format, spec, nil)
 
+	case IsPluto(spec):
+		return openPluto(spec, o.Format, o.SampleRate, o.FreqHz, o.GainDB, o.AGC, o.PPM)
+
 	case strings.HasPrefix(spec, "rtltcp://"):
 		host, port, err := splitHostPort(strings.TrimPrefix(spec, "rtltcp://"))
 		if err != nil {
@@ -65,7 +69,7 @@ func Open(spec string, o Options) (Source, error) {
 		if fs <= 0 {
 			fs = 1024000
 		}
-		return openRtlTCP(host, port, spec, fs, o.FreqHz, o.GainDB, o.AGC)
+		return openRtlTCP(host, port, spec, fs, o.FreqHz, o.GainDB, o.AGC, o.PPM)
 
 	default:
 		return OpenFileSource(spec, o.SampleRate, o.Realtime, o.Speed)
@@ -73,11 +77,20 @@ func Open(spec string, o Options) (Source, error) {
 }
 
 func IsNetwork(spec string) bool {
-	return strings.HasPrefix(spec, "tcp://") || strings.HasPrefix(spec, "rtltcp://") ||
-		strings.HasPrefix(spec, "sdrsharp://")
+	return strings.HasPrefix(spec, "tcp://") || strings.HasPrefix(spec, "rtltcp://") || IsPluto(spec) ||
+		framedScheme(spec) != ""
 }
 
-func KnowsFreq(spec string) bool { return strings.HasPrefix(spec, "sdrsharp://") }
+func framedScheme(spec string) string {
+	for _, p := range []string{"sdrsharp://", "sdrpp://"} {
+		if strings.HasPrefix(spec, p) {
+			return p
+		}
+	}
+	return ""
+}
+
+func KnowsFreq(spec string) bool { return framedScheme(spec) != "" }
 
 func splitHostPort(s string) (string, int, error) {
 	host, portStr, err := net.SplitHostPort(s)

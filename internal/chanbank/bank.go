@@ -3,6 +3,8 @@ package chanbank
 import (
 	"fmt"
 	"math"
+	"runtime"
+	"sync"
 )
 
 type Spec struct {
@@ -97,16 +99,30 @@ func (b *Bank) Analyze(x []complex64) []Block {
 		if off+b.n > len(b.buf) {
 			break
 		}
-		for i, v := range b.buf[off : off+b.n] {
-			b.workIn[i] = complex(float64(real(v)), float64(imag(v)))
-		}
-		b.fwd.forward(b.workOut, b.workIn)
-		X := make([]complex64, b.n)
-		for i, v := range b.workOut {
-			X[i] = complex64(v)
-		}
-		out = append(out, Block{Start: b.next, X: X})
+		out = append(out, Block{Start: b.next})
 		b.next += int64(b.l)
+	}
+	workers := min(runtime.GOMAXPROCS(0), len(out), maxAnalyzeWorkers)
+	if workers <= 1 {
+		for i := range out {
+			out[i].X = b.fft(b.workIn, b.workOut, out[i].Start)
+		}
+	} else {
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func(w int) {
+				defer wg.Done()
+				in, o := b.workIn, b.workOut
+				if w > 0 {
+					in, o = make([]complex128, b.n), make([]complex128, b.n)
+				}
+				for i := w; i < len(out); i += workers {
+					out[i].X = b.fft(in, o, out[i].Start)
+				}
+			}(w)
+		}
+		wg.Wait()
 	}
 	if drop := int(b.next - b.bufStart); drop > 0 {
 		if drop > len(b.buf) {
@@ -117,6 +133,21 @@ func (b *Bank) Analyze(x []complex64) []Block {
 		b.bufStart += int64(drop)
 	}
 	return out
+}
+
+const maxAnalyzeWorkers = 4
+
+func (b *Bank) fft(in, out []complex128, start int64) []complex64 {
+	off := int(start - b.bufStart)
+	for i, v := range b.buf[off : off+b.n] {
+		in[i] = complex(float64(real(v)), float64(imag(v)))
+	}
+	b.fwd.forward(out, in)
+	X := make([]complex64, b.n)
+	for i, v := range out {
+		X[i] = complex64(v)
+	}
+	return X
 }
 
 type Prepared struct {
