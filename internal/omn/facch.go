@@ -69,21 +69,6 @@ func DecodeFACCH(desc []float32) FACCH {
 	return f
 }
 
-func EncodeFACCH(b []uint8, data [DataBytes]byte) {
-	info := make([]uint8, 0, facchInfo)
-	info = appendBits(info, 0xFF, 8)
-	for _, x := range data {
-		info = appendBits(info, uint32(x), 8)
-	}
-	info = appendBits(info, 0, 3)
-	info = appendBits(info, uint32(l1.CRC16(info)), 16)
-	info = appendBits(info, 0, 5)
-	code := l1.Encode(info)
-	for n, j := range facchOrder {
-		b[j] = code[n]
-	}
-}
-
 func VoiceBits(desc []uint8) []uint8 {
 	out := make([]uint8, TCHBits)
 	for j := 0; j < TCHBits/2; j++ {
@@ -102,26 +87,12 @@ func VoiceSoft(desc []float32) []float32 {
 	return out
 }
 
-func PutVoice(b []uint8, pair []uint8) {
-	for j := 0; j < TCHBits/2; j++ {
-		b[tchPos[j]] = pair[2*j]
-		b[tchPos[TCHBits/2+j]] = pair[2*j+1]
-	}
-}
-
 func bitsVal(b []uint8) int {
 	v := 0
 	for _, x := range b {
 		v = v<<1 | int(x&1)
 	}
 	return v
-}
-
-func appendBits(b []uint8, v uint32, n int) []uint8 {
-	for i := n - 1; i >= 0; i-- {
-		b = append(b, uint8(v>>i&1))
-	}
-	return b
 }
 
 func knownType(t byte) bool {

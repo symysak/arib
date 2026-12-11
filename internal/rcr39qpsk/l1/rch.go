@@ -70,19 +70,6 @@ func DecodeRCH(first, second []float32) RCH {
 	return r
 }
 
-func EncodeRCH(info []uint8) (first, second []uint8) {
-	d := append(append([]uint8(nil), info[:RCHBits]...), putBits(nil, int(CRC6(info[:RCHBits], 0x3F)), 6)...)
-	y := make([]uint8, 0, 40)
-	for k := 0; k < 5; k++ {
-		y = append(y, bch84(d[4*k:4*k+4])...)
-	}
-	tx := make([]uint8, 40)
-	for i := range tx {
-		tx[i] = y[(i%5)*8+i/5]
-	}
-	return tx[:20], tx[20:]
-}
-
 func PowText(v int) string {
 	switch v {
 	case 0b0000:

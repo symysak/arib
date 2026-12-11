@@ -253,26 +253,6 @@ func bchML(cw []float32) ([]uint8, int) {
 	return c[:4], corr
 }
 
-func EncodePICH(bi, ic, id int) [][]uint8 {
-	info := putBits(nil, bi, 1)
-	info = putBits(info, ic, 1)
-	info = putBits(info, id, 20)
-	info = putBits(info, int(CRC6(info, 0x3F)), 6)
-	var y []uint8
-	for k := 0; k < 7; k++ {
-		y = append(y, bch84(info[4*k:4*k+4])...)
-	}
-	tx := make([]uint8, 60)
-	for i := 0; i < 56; i++ {
-		tx[i] = y[(i%7)*8+i/7]
-	}
-	out := make([][]uint8, PICHUnits)
-	for k := range out {
-		out[k] = tx[12*k : 12*k+12]
-	}
-	return out
-}
-
 type DirectSB struct {
 	OK        bool
 	I         int
@@ -291,29 +271,4 @@ func DecodeDirectSB(slot []float32) DirectSB {
 	d, errs, ok, init := sbBits(slot, UpSWEnd)
 	return DirectSB{OK: ok, CRCInit: init, Corrected: errs, I: bitsVal(d[0:3]), BI: int(d[3]), IC: int(d[4]),
 		SCD: bitsVal(d[5:21]), ID: bitsVal(d[21:41])}
-}
-
-func headerDirect(sw DSW) []uint8 {
-	slot := make([]uint8, SlotBits)
-	b, pos := sw.Bits()
-	copy(slot[pos:], b)
-	return slot
-}
-
-func BuildDirect(sw DSW, data, pich []uint8, init int) []uint8 {
-	slot := headerDirect(sw)
-	scatter(slot, directDataRange, data, init)
-	copy(slot[DPICHPos:], pich)
-	return slot
-}
-
-func BuildDirectSB(m DirectMode, sb DirectSB) []uint8 {
-	slot := headerDirect(DSW{OK: true, Mode: m, SB: true, N: directWordsN[m][4]})
-	info := putBits(nil, sb.I, 3)
-	info = putBits(info, sb.BI, 1)
-	info = putBits(info, sb.IC, 1)
-	info = putBits(info, sb.SCD, 16)
-	info = putBits(info, sb.ID, 20)
-	copy(slot[UpSWEnd:], sbEncode(info))
-	return slot
 }

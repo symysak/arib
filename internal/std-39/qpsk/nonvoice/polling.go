@@ -76,24 +76,6 @@ func (c Control) isCommand(dir int) bool {
 	return c.CR == 0
 }
 
-func controlBits(name string, s int, dir int) []uint8 {
-	for _, d := range controlDefs {
-		if d.name != name {
-			continue
-		}
-		v := d.bits
-		if d.withS && s == 1 {
-			v |= 0b00100
-		}
-		cr := 0
-		if d.command == (dir == 1) {
-			cr = 1
-		}
-		return putBits([]uint8{uint8(cr)}, v, 5)
-	}
-	panic("nonvoice: 制御フィールドの名前が表に無い: " + name)
-}
-
 type PollW struct {
 	First, Last bool
 	Count       int
@@ -118,19 +100,6 @@ func (w PollW) String() string {
 		return fmt.Sprintf("最終 L=%d（%s）", w.W0, n)
 	}
 	return fmt.Sprintf("途中 Wn=%d（%s）", w.W0, n)
-}
-
-func pollWBits(w PollW) []uint8 {
-	b := []uint8{b01(w.First), b01(w.Last)}
-	b = putBits(b, w.Count, 2)
-	return putBits(b, w.W0, 4)
-}
-
-func b01(v bool) uint8 {
-	if v {
-		return 1
-	}
-	return 0
 }
 
 type PollDown struct {
@@ -162,32 +131,6 @@ func parsePollDown(b []uint8) PollDown {
 
 func parsePollUp(b []uint8) PollUp {
 	return PollUp{Src: bitsVal(b[0:8]), Ak: int(b[8]), MT: int(b[9]), Ctl: parseControl(b[10:16]), Info: bytesOf(b[16:80]), N: bitsVal(b[80:84])}
-}
-
-func PollDownBits(p int, ar int, ctl string, s int, dest int, w PollW, info []byte) []uint8 {
-	b := putBits(nil, p, 8)
-	b = append(b, 0, uint8(ar&1))
-	b = append(b, controlBits(ctl, s, 1)...)
-	b = putBits(b, dest, 8)
-	b = append(b, pollWBits(w)...)
-	b = append(b, padBits(info, 80)...)
-	return append(b, make([]uint8, 7)...)
-}
-
-func PollUpBits(src, ak, mt int, ctl string, s int, info []byte) []uint8 {
-	b := putBits(nil, src, 8)
-	b = append(b, uint8(ak&1), uint8(mt&1))
-	b = append(b, controlBits(ctl, s, 2)...)
-	b = append(b, padBits(info, 64)...)
-	return append(b, make([]uint8, 4)...)
-}
-
-func padBits(info []byte, n int) []uint8 {
-	b := bitsOf(info)
-	if len(b) > n {
-		panic("nonvoice: 情報が長すぎる")
-	}
-	return append(b, make([]uint8, n-len(b))...)
 }
 
 func AddrText(v int) string {
@@ -238,17 +181,6 @@ func (d DataInfo) fields() ([]l3.Field, []string) {
 		notes = append(notes, "データ情報: ユーザ情報のメッセージ No が 0（§3.1.4.4.1.3: 1〜63）")
 	}
 	return []l3.Field{{Name: "情報種別識別ビット", Value: kind}, {Name: "ACK 要否ビット", Value: ack}, {Name: "メッセージ No", Value: no}}, notes
-}
-
-func DataInfoByte(user, ack bool, no int) byte {
-	v := byte(no & 0x3F)
-	if user {
-		v |= 0x80
-	}
-	if ack {
-		v |= 0x40
-	}
-	return v
 }
 
 

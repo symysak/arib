@@ -97,8 +97,6 @@ func DecodePair(prev, cur []float32) Unit {
 	return u
 }
 
-func EncodeSingle(info []uint8) []uint8 { return fec.BlockFACCH.Encode(info[:InfoBits]) }
-
 func DecodePICH(pi []float32, wc int) ([]uint8, bool) {
 	if len(pi) != l1.SBPIEnd-l1.SBPIStr {
 		return nil, false

@@ -71,19 +71,6 @@ func CRC7(payload []uint8, shift int) []uint8 {
 	return out
 }
 
-func cvinFromPayload(payload, crc []uint8) []uint8 {
-	cv := make([]uint8, CVinLen)
-	copy(cv[0:4], crc[0:4])
-	for x := 4; x < 99; x++ {
-		cv[x] = payload[2*x-8]
-	}
-	for x := 99; x < 194; x++ {
-		cv[x] = payload[2*x-197]
-	}
-	copy(cv[194:197], crc[4:7])
-	return cv
-}
-
 func cvinToPayload(cv []uint8) (payload, crc []uint8) {
 	payload = make([]uint8, NProtected)
 	crc = make([]uint8, 7)
@@ -98,14 +85,6 @@ func cvinToPayload(cv []uint8) (payload, crc []uint8) {
 	return payload, crc
 }
 
-func Puncture(coded []uint8) []uint8 {
-	u := make([]uint8, PuncLen)
-	for i := range u {
-		u[i] = coded[i+(i+10)/15]
-	}
-	return u
-}
-
 func Depuncture(u []uint8) []uint8 {
 	v := make([]uint8, CodedLen)
 	ui := 0
@@ -118,21 +97,6 @@ func Depuncture(u []uint8) []uint8 {
 		ui++
 	}
 	return v
-}
-
-func TransmissionEncode(mi []uint8) ([]uint8, error) {
-	if len(mi) != G7221FrameBits {
-		return nil, fmt.Errorf("mi は %d bit 必要（%d 受領）", G7221FrameBits, len(mi))
-	}
-	payload, unprotected := mi[:NProtected], mi[NProtected:]
-	cv := cvinFromPayload(payload, CRC7(payload, CRC7Shift))
-	coded := fec.ConvEncode(cv, ConvPolys, ConstraintLength)
-	ilin := append(append([]uint8{}, unprotected...), Puncture(coded)...)
-	tx := make([]uint8, TCHBits)
-	for i := 0; i < TCHBits; i++ {
-		tx[i] = ilin[ilSrc[i]]
-	}
-	return tx, nil
 }
 
 func TransmissionDecode(tch []uint8) ([]uint8, uint8, error) {
@@ -264,33 +228,6 @@ func otaFrame(info, unprotected []uint8) ([]uint8, uint8, error) {
 		fer = 0
 	}
 	return mr, fer, nil
-}
-
-func TransmissionEncodeOTA(mr []uint8) ([]uint8, error) {
-	if len(mr) != G7221FrameBits {
-		return nil, fmt.Errorf("mr は %d bit 必要（%d 受領）", G7221FrameBits, len(mr))
-	}
-	payload, unprotected := mr[:NProtected], mr[NProtected:]
-	info := make([]uint8, CVinLen)
-	for k := 0; k < 95; k++ {
-		info[3+k] = payload[2*k]
-		info[98+k] = payload[2*k+1]
-	}
-	crc := CRC7OTA(info[3:193])
-	info[196] = uint8((crc >> 6) & 1)
-	info[195] = uint8((crc >> 5) & 1)
-	info[194] = uint8((crc >> 4) & 1)
-	info[193] = uint8((crc >> 3) & 1)
-	info[2] = uint8((crc >> 2) & 1)
-	info[1] = uint8((crc >> 1) & 1)
-	info[0] = uint8(crc & 1)
-	u := Puncture(fec.ConvEncode(info, ConvPolys, ConstraintLength))
-	ilin := append(append([]uint8{}, unprotected...), u...)
-	tch := make([]uint8, TCHBits)
-	for i := 0; i < TCHBits; i++ {
-		tch[Deinterleave[i]] = ilin[i]
-	}
-	return tch, nil
 }
 
 func DecodeTCHFrames(tchSlots [][]uint8, seed int, ota bool) ([][]uint8, []uint8, error) {

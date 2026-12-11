@@ -130,25 +130,6 @@ func DecodeA1RICH(code []float32) A1RICH {
 	return A1RICH{Metric: metric}
 }
 
-func EncodeA1RICH(r A1RICH, init uint8) []uint8 { return EncodeA1RICHVariant(r, init, 0) }
-
-func EncodeA1RICHVariant(r A1RICH, init uint8, variant int) []uint8 {
-	cv := a1CRCVariants[variant]
-	x := uint16(r.CFN&3)<<7 | uint16(r.FN&3)<<5 | uint16(r.IT&1)<<4 |
-		uint16(r.LCFEMP&1)<<3 | uint16(r.REP&1)<<2 | uint16(r.Undef&3)
-	info := fec.UintToBits(uint64(x), 9)
-	in := append([]uint8(nil), info...)
-	in = append(in, fec.UintToBits(uint64(cv.c4(info, init)), 4)...)
-	in = append(in, fec.UintToBits(uint64(cv.c8(in[0:13], init)), 8)...)
-	in = append(in, make([]uint8, fec.TailBits)...)
-	coded := fec.ConvEncode(in)
-	out := make([]uint8, A1RICHBits)
-	for s, rr := range a1RICHSlot {
-		out[s] = coded[rr]
-	}
-	return out
-}
-
 func A1Descramble(tch []float32, pattern int) []float32 {
 	return fec.DescrambleSoft(tch, pattern)
 }

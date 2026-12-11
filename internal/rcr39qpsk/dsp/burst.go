@@ -320,3 +320,16 @@ func (d *BurstDemod) extract(c burstCand) Burst {
 	}
 	return b
 }
+
+func DeltaPhase(x, y uint8) float64 {
+	switch (x&1)<<1 | (y & 1) {
+	case 0b00:
+		return math.Pi / 4
+	case 0b01:
+		return 3 * math.Pi / 4
+	case 0b11:
+		return -3 * math.Pi / 4
+	default:
+		return -math.Pi / 4
+	}
+}

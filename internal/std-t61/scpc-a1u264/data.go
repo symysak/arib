@@ -85,25 +85,3 @@ func DecodeData(tch1 []uint8, wc int) (d []uint8, errs int, ok bool) {
 	}
 	return info[:DataBits], errs, crc16x(info[:DataBits]) == uint16(fec.BitsToUint(info[DataBits:DataBits+16]))
 }
-
-func EncodeData(d []uint8, wc int) []uint8 {
-	info := make([]uint8, infoBits)
-	copy(info, d[:DataBits])
-	copy(info[DataBits:], fec.UintToBits(uint64(crc16x(d[:DataBits])), 16))
-	pn := fec.PN95(wc, pnBits)
-	for i := range pn {
-		info[i] ^= pn[i]
-	}
-	coded := fec.ConvEncodeG(info, 7, 0o155, 0o117)
-	kept := make([]uint8, 0, keptBits)
-	for c, b := range coded {
-		if c%2 == 0 || c%8 == 7 {
-			kept = append(kept, b)
-		}
-	}
-	tch1 := make([]uint8, Bits)
-	for i, p := range order {
-		tch1[p] = kept[i]
-	}
-	return tch1
-}

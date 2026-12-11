@@ -16,13 +16,6 @@ func parseContW(b []uint8) ContW {
 	return ContW{F11: b[0] == 1, F12: b[1] == 1, W0: bitsVal(b[2:8]), F21: b[8] == 1, F22: b[9] == 1, SF: b[10] == 1, W1: bitsVal(b[11:16]), Raw: bitsVal(b[:16])}
 }
 
-func contWBits(w ContW) []uint8 {
-	b := []uint8{b01(w.F11), b01(w.F12)}
-	b = putBits(b, w.W0, 6)
-	b = append(b, b01(w.F21), b01(w.F22), b01(w.SF))
-	return putBits(b, w.W1, 5)
-}
-
 func (w ContW) String() string {
 	if w.Raw == 0 {
 		return "メッセージ無し"
@@ -91,24 +84,6 @@ func (u ContUnit) userArea() []byte {
 		return append(append([]byte(nil), u.Ctl...), u.User...)
 	}
 	return u.User
-}
-
-func ContDownBits(w ContW, ctl, user []byte, ib, rn int, pe uint16) []uint8 {
-	b := contWBits(w)
-	b = append(b, padBits(ctl, 32)...)
-	b = append(b, padBits(user, 48)...)
-	b = append(b, 0, 0, 0, 0, 0, uint8(ib&1), uint8(rn&1))
-	return putBits(b, int(pe), 16)
-}
-
-func ContUpBits(first bool, w ContW, ctl, user []byte) []uint8 {
-	b := contWBits(w)
-	if first {
-		return append(b, padBits(user, 48)...)
-	}
-	b = append(b, padBits(ctl, 24)...)
-	b = append(b, padBits(user, 48)...)
-	return append(b, 0, 0, 0)
 }
 
 type contStream struct {

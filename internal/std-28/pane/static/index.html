@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STD-28（PHS）受信モニタ</title>
+<link rel="stylesheet" href="./app.css">
+<link rel="stylesheet" href="./std28.css">
+</head>
+<body class="s28">
+
+<header><span id="s28-head" style="display:contents"></span><span class="k" style="margin-left:auto"><a href="https://github.com/symysak/arib" target="_blank" rel="noopener" style="color:#aaa">symysak/arib</a> · (c) 2026 symysak</span></header>
+
+<div class="s28grid">
+  <section class="p" id="p-band" style="grid-column:1/4;grid-row:1">
+    <div class="ph">帯域<span id="band-sub"></span><span class="grow"></span><span id="band-gain" class="gainrow"></span></div>
+    <div class="bandbody" id="band-body"></div>
+  </section>
+
+  <section class="p" id="p-mx" style="grid-column:1;grid-row:2">
+    <div class="ph">キャリア × スロット<span id="mx-sub"></span><span class="grow"></span><span id="mx-tools"></span></div>
+    <div class="legend"><span class="lg s-ctl">制御</span><span class="lg s-tch">通話</span><span class="lg s-fac">FACCH</span><span class="lg s-sync">同期</span><span class="lg s-bad">読めない</span>
+      <span class="sep">点</span><i class="m m0"></i>同期検波 <i class="m m1"></i>差動 <i class="m m2"></i>Chase <i class="m m3"></i>CRC 外れ
+      <span class="sep">番号</span><b style="color:#534AB7">制御用 12・18</b> <b style="color:#854F0B">子機間 4・7・9</b><span class="sep">数字</span>SN dB</div>
+    <div class="sc" id="mx-body"></div>
+  </section>
+
+  <section class="p" id="p-calls" style="grid-column:2;grid-row:2">
+    <div class="ph">通話<span id="calls-sub"></span><span class="grow"></span><span id="calls-tools"></span><span id="player"></span></div>
+    <div class="sc" id="calls-body"></div>
+  </section>
+
+  <section class="p" id="p-detail" style="grid-column:3;grid-row:2/4">
+    <div class="ph">詳細<span id="detail-sub"></span></div>
+    <div class="sc" id="detail-body"></div>
+  </section>
+
+  <section class="p" id="p-cs" style="grid-column:1;grid-row:3">
+    <div class="ph">CS<span id="cs-sub"></span></div>
+    <div class="sc" id="cs-body"></div>
+  </section>
+
+  <section class="p" id="p-log" style="grid-column:2;grid-row:3">
+    <div class="ph">メッセージ<span id="log-sub"></span><span id="log-pause"></span><span class="grow"></span><span id="log-tags"></span></div>
+    <div class="sc" id="log-body"></div>
+  </section>
+</div>
+
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>

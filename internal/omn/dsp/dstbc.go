@@ -83,28 +83,6 @@ func buildGroup() (group [NumStates]state, next [NumStates][16]uint8, xbits [16]
 
 func xIndex(b []uint8) int { return int(b[0]&1)<<3 | int(b[1]&1)<<2 | int(b[2]&1)<<1 | int(b[3]&1) }
 
-func Modulate(bits []uint8) []complex128 {
-	var st [Blocks]uint8
-	st[AnchorBlock] = 0
-	for b := AnchorBlock + 1; b < Blocks; b++ {
-		st[b] = next[st[b-1]][xIndex(bits[4*b:])]
-	}
-	for b := AnchorBlock; b >= 1; b-- {
-		x := xIndex(bits[4*b:])
-		for _, p := range prevs[st[b]] {
-			if int(p[1]) == x {
-				st[b-1] = p[0]
-				break
-			}
-		}
-	}
-	out := make([]complex128, SlotSymbols)
-	for b := 0; b < Blocks; b++ {
-		out[2*b], out[2*b+1] = group[st[b]].symbols()
-	}
-	return out
-}
-
 type Template struct {
 	Sym    [FixedSymbols]complex128
 	States [FixedLast - FixedFirst + 1]uint8

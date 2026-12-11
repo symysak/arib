@@ -1,130 +1,132 @@
 # arib
 
-ARIB 標準規格のデジタル無線の受信処理を実装した検証用・研究用のソフトウェア。
+Receivers for digital radio systems defined in ARIB standards, written for testing and research.
 
-> このリポジトリを参考に何か作ったときは、どこかに次の 1 行を書いてもらえるとうれしい。
+> If you build something based on this repository, please put this line somewhere in it:
 >
 > `Based on symysak/arib — https://github.com/symysak/arib`
 
-## 法的注意
+## Legal
 
-使う前に [LEGAL.md](LEGAL.md) を読むこと。受信を始めるときに一度だけ同意を求める。
+Read [LEGAL.md](LEGAL.md) before use. The tools ask for your consent once, the first time you start receiving.
 
-特定の相手方に向けた無線通信の存在や内容を漏らすこと・窃用することは、電波法 第 59 条で禁じられている。
-受信したものを公開・配信しない、Web モニタを外へ開かない、記録を人に渡さない。
+Article 59 of the Japanese Radio Act prohibits divulging or making use of the existence or content of radio
+communications addressed to specific parties. Do not publish or stream what you receive, do not expose the web monitor
+to other hosts, and do not hand recordings to anyone.
 
-## 実装の範囲
+## Supported systems
 
-| 規格 | 対象 | バイナリ | 音声符号 |
+| Standard | System | Binary | Voice |
 |---|---|---|---|
-| STD-T86 | 市町村デジタル同報通信システム（60MHz 帯、16QAM） | `std-t86` | G.722.1（同梱） |
-| STD-T115 QPSK ナロー方式 | 市町村デジタル同報通信システム（60MHz 帯、QPSK） | `std-t115-qpsknarrow` | AMR-WB+ |
-| STD-T79 TYPE1 | 都道府県・市町村デジタル移動通信システム（260MHz 帯） | `std-t79` | AMBE+ 4000/2400 の網だけ |
-| RCR STD-39 第 2 編 | 狭帯域デジタル通信方式 TDMA（π/4 シフト QPSK）と付録 1・2 の非音声 | `std-39-qpsk` | なし（規格が符号化方式を規定しない）。レイヤ 1〜3 と非音声の電文まで |
-| STD-T61 SCPC/FDMA | 狭帯域デジタル通信方式 | `std-t61` | 第 1 編 付録 1 の AMBE+ 2000・AMBE+2 3600x2450 の網だけ。ほかの網はレイヤ 1〜3 まで |
-| STD-T102 第 2 編 | 狭帯域デジタル通信方式（SCPC/4 値 FSK） | `std-t102` | AMBE+2 3600x2450 |
-| STD-B54 | STD-T102 第 2 編の上に乗る選択呼出・GPS・ベアラ・メッセージモード・ステータス・発信者名・スクランブル暗号 | `std-t102` | 第 2 編と同じ |
-| STD-T98 第 3 編 | デジタル簡易無線（四値周波数偏位変調） | `std-t98-fsk4` | AMBE+2 3600x2450 |
+| STD-T86 | Municipal digital broadcast system (60 MHz band, 16QAM) | `std-t86` | G.722.1 |
+| STD-T115 QPSK narrow | Municipal digital broadcast system (60 MHz band, QPSK) | `std-t115-qpsknarrow` | AMR-WB+ |
+| STD-T79 TYPE1 | Prefectural and municipal digital mobile system (260 MHz band) | `std-t79` | AMBE+ 4000/2400 |
+| RCR STD-39 Part 2 | Narrowband digital TDMA (π/4-shift QPSK) | `std-39-qpsk` | none |
+| STD-T61 SCPC/FDMA | Narrowband digital | `std-t61` | AMBE+ and AMBE+2 on some networks |
+| STD-T102 Part 2, STD-B54 | Narrowband digital (SCPC, 4-level FSK) | `std-t102` | AMBE+2 3600x2450 |
+| STD-T98 Part 3 | Digital convenience radio (4-level FSK) | `std-t98-fsk4` | AMBE+2 3600x2450 |
+| RCR STD-28 | Second-generation cordless telephone (PHS), private-use systems only | `std-28` | G.726 |
 
-`arib` は全部入り。`arib live --std t86|t115-qpsknarrow|t79|39-qpsk|t61|t102|t98-fsk4 …` は各バイナリの `live` と同じで、
-`arib probe` は 1 局を全部の規格で同時に試して、どれかを判定する。
+`arib` bundles all of them. `arib live --std <standard>` is the same as each binary's `live`, and `arib probe` tries one
+channel against every standard and reports which one matches.
 
 | | |
 |---|---|
-| STD-T86<br>![std-t86 の画面](screenshots/std-t86.png) | STD-T115 QPSK ナロー方式<br>![std-t115-qpsknarrow の画面](screenshots/std-t115-qpsknarrow.png) |
-| STD-T79 TYPE1<br>![std-t79 の画面](screenshots/std-t79.png) | STD-T61<br>![std-t61 の画面](screenshots/std-t61.png) |
-| STD-T102 第 2 編<br>![std-t102 の画面](screenshots/std-t102.png) | STD-T98 第 3 編<br>![std-t98-fsk4 の画面](screenshots/std-t98-fsk4.png) |
+| STD-T86<br>![std-t86](screenshots/std-t86.png) | STD-T115 QPSK narrow<br>![std-t115-qpsknarrow](screenshots/std-t115-qpsknarrow.png) |
+| STD-T79 TYPE1<br>![std-t79](screenshots/std-t79.png) | STD-T61<br>![std-t61](screenshots/std-t61.png) |
+| STD-T102 Part 2<br>![std-t102](screenshots/std-t102.png) | STD-T98 Part 3<br>![std-t98-fsk4](screenshots/std-t98-fsk4.png) |
 
-## 入手
+## Getting it
 
-`std-t86` と `std-t115-qpsknarrow` は [Releases](https://github.com/symysak/arib/releases/latest) の zip
-（`<バイナリ名>-<バージョン>-<OS>-<CPU>.zip`、チェックサムは `SHA256SUMS.txt`）。
-`build/` は実行ファイルの隣に置いたままにする（音声復号器をそこから探す）。
-AMR-WB+ は再頒布できないので、zip の中の `build_amrwbplus.sh` / `.ps1` でビルドする。
+`std-t86` and `std-t115-qpsknarrow` are on [Releases](https://github.com/symysak/arib/releases/latest) as zip files.
+Keep `build/` next to the executable. AMR-WB+ cannot be redistributed, so build it with `build_amrwbplus.sh` / `.ps1`
+from the zip.
 
-`std-t79`・`std-39-qpsk`・`std-t61`・`std-t102`・`std-t98-fsk4`・`arib` は配っていない。ソースからビルドする（Go、C コンパイラ、git が要る）。
+Everything else is built from source (Go, a C compiler and git are required).
 
 ```sh
-go build -o std-t86             ./cmd/std-t86
-go build -o std-t115-qpsknarrow ./cmd/std-t115/qpsknarrow
-go build -o std-t79             ./cmd/std-t79
-go build -o std-39-qpsk         ./cmd/std-39/qpsk
-go build -o std-t61             ./cmd/std-t61
-go build -o std-t102            ./cmd/std-t102
-go build -o std-t98-fsk4        ./cmd/std-t98/fsk4
-go build -o arib                ./cmd/arib
-
-bash scripts/std-t86/build_g7221.sh        # G.722.1
-bash scripts/std-t115/build_amrwbplus.sh   # AMR-WB+
-bash scripts/std-t61/build_ambe2c.sh       # AMBE+ 4000/2400・AMBE+ 2000・AMBE+2（ambe2-c。std-t79・std-t61・std-t102・std-t98-fsk4・arib）
+bash scripts/std-t86/build_g7221.sh                # G.722.1
+bash scripts/std-t115/build_amrwbplus.sh           # AMR-WB+
+bash scripts/std-t61/build_ambe2c.sh               # AMBE+, AMBE+2
 ```
 
-Windows は同じ名前の `.ps1`。
+On Windows, use the `.ps1` scripts of the same name.
 
-## 実行方法
+### ADALM-PLUTO (`std-28`)
+
+`std-28` uses an ADALM-PLUTO connected over USB. Build it with `-tags plutousb`; libusb and pkg-config are required.
+The firmware is `nano-8bit` from k-iseri/pluto-fw-isdbt.
+
+```sh
+brew install libusb pkg-config                     # macOS
+sudo apt install libusb-1.0-0-dev pkg-config       # Debian, Ubuntu
+go build -tags plutousb -o std-28 ./cmd/std-28
+./std-28 live -input pluto://usb,gain=60
+```
+
+Windows (MSYS2):
+
+```powershell
+winget install MSYS2.MSYS2
+```
+
+In the MSYS2 UCRT64 terminal (`pacman -Syu` closes the terminal once; reopen it and run it again):
+
+```sh
+pacman -Syu
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-pkgconf
+```
+
+In PowerShell:
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"; $env:CGO_ENABLED = '1'
+go build -tags plutousb -o std-28.exe ./cmd/std-28
+copy C:\msys64\ucrt64\bin\libusb-1.0.dll .
+```
+
+## Usage
 
 ```sh
 ./std-t86 live -input sdrsharp://127.0.0.1:5555
 ./std-t86 live -scan -input rtltcp://127.0.0.1:1234@60.05,gain=40
 ./std-t86 live -channels 60.025,60.075 -input rtltcp://127.0.0.1:1234@60.05
+./std-t79 live -input rtltcp://127.0.0.1:1234@266.0 -input rtltcp://127.0.0.1:1235
 ./arib probe -input sdrsharp://127.0.0.1:5555
 ```
 
-最初の 1 回は法的注意への同意を聞く（`yes` か `-accept-notice`）。
+Channels are set with `-channels <MHz>,…`. Without `-channels` or `-scan`, the center of the input is received as one
+channel. `-input` can be given more than once; additional SDRs widen the band. For STD-T79 the second input receives the
+uplink band (9 MHz below the first if its center is omitted).
 
-入力は `-input` で渡す。何度でも書けて、2 本目以降の SDR で帯域を広げる。
-
-| 入力 | 書き方 |
+| Input | Syntax |
 |---|---|
-| SDR#（`sdrsharp-plugin/` のプラグイン） | `sdrsharp://127.0.0.1:5555` |
-| rtl_tcp | `rtltcp://127.0.0.1:1234@<中心 MHz>,gain=<dB>` |
-| 生の I/Q の TCP | `tcp://127.0.0.1:5555@<中心 MHz>,fs=<Hz>,fmt=s16` |
-| 録音（`.wav` は I=L / Q=R、`.cu8`、`.cf32`） | `<ファイル>`（名前に `…_<MHz>MHz` が無ければ `@<中心 MHz>`） |
+| SDR# (`sdrsharp-plugin/`) | `sdrsharp://127.0.0.1:5555` |
+| rtl_tcp | `rtltcp://127.0.0.1:1234@<center MHz>,gain=<dB>` |
+| ADALM-PLUTO | `pluto://usb@<center MHz>,gain=<dB>` |
+| Raw I/Q over TCP | `tcp://127.0.0.1:5555@<center MHz>,fs=<Hz>,fmt=s16` |
+| Recording (`.wav`, `.cu8`, `.cf32`) | `<file>@<center MHz>` |
 
-`-channels` も `-scan` も無ければ、入力の中心を 1 局として受ける。STD-T79 は 2 本目の入力に上りの帯を渡すと上りも受ける。
+The web monitor is at http://127.0.0.1:8000/ or similar (the port is shown by `-h`). Logs are kept under
+`logs/<binary>/`. For all options, run `<binary> live -h`.
 
-Web モニタは `std-t86` / `std-t115-qpsknarrow` が http://127.0.0.1:8000/ 、`std-t79` が :8130、`std-t61` が :8080、`arib probe` が :8200。
-既定の待ち受けは `127.0.0.1`。
+## License
 
-記録は `-log-dir`（既定 `logs`）の下:
+MIT License (`LICENSE`). (c) 2026 symysak
 
-```
-logs/<バイナリ名>/
-  watch.log         受信のログ
-  ledger/           見つけた局の台帳
-  <YYYY-MM-DD>/<HHMMSS>_<周波数>MHz.iq.wav    I/Q（入力にして再解析できる）
-                                   .txt       解析の結果
-                                   .audio.wav 音声
-```
+Third-party material such as the ITU-T G.722.1 reference implementation in `third_party/` is not covered by the MIT
+License and follows its own terms. `THIRD_PARTY_NOTICES.md` lists them, including the notices for Go and the WebSocket
+library compiled into the binaries. The MIT License grants only the author's copyright; it grants no third-party rights,
+such as those in the standards documents or patents on voice codecs.
 
-| オプション | 意味 |
-|---|---|
-| `-input` | 入力。`<入力>[@<中心 MHz>][,gain=<dB>][,agc][,fs=<Hz>][,fmt=cf32\|s16\|cu8][,scan\|noscan][,label=<名前>]` |
-| `-scan` | 帯域を見張って局を足す |
-| `-channels` | 常に見張る局 [MHz]。`none` で 0 本 |
-| `-addr` | Web モニタの待ち受け |
-| `-log-dir` | 記録の置き場所 |
-| `-ledger` | 台帳の置き場所（`none` で使わない） |
-| `-full-speed` | 録音を全速で処理する |
-| `-accept-notice` | 法的注意に同意する |
+## How this was made, and its limits
 
-全部は `<バイナリ> live -h`。
+All code was generated with Claude Code. It is based only on information published on the internet and on signals
+received over the air; parts not covered by the standards are inferred from real signals. Expect it to contain many
+errors.
 
-## ライセンス
-
-MIT License（`LICENSE`）。(c) 2026 symysak
-
-`third_party/` の ITU-T G.722.1 参照実装など第三者のものは MIT の対象外で、それぞれの条件に従う。実行ファイルに
-組み込まれている Go と WebSocket ライブラリの表示も含めて `THIRD_PARTY_NOTICES.md` にまとめてある。
-MIT License が許諾するのは作者の著作権だけで、規格書や音声符号の特許など第三者の権利は許諾しない。
-
-## 作成方法と限界
-
-全てのコードは Claude Code により生成した。拠り所はインターネット上の公開情報と実電波だけで、
-規格書にない部分は実波からの推定である。そのため誤りを多く含むと考えられる。
-
-## 参考文献
-- 市町村デジタル同報通信システムの規格等に関する調査検討報告書  
+## References
+- 市町村デジタル同報通信システムの規格等に関する調査検討報告書 (study report on standards for municipal digital broadcast systems)  
 https://warp.ndl.go.jp/web/20090113093911/http://www.soumu.go.jp/s-news/2003/pdf/030425_2_03.pdf
 - DIGITAL SIMULTANEOUS COMMUNICATION SYSTEMS FOR MUNICIPALITIES GOVERNMENT TYPE2  
 https://www.arib.or.jp/english/html/overview/doc/5-STD-T115v2_7-E1.pdf

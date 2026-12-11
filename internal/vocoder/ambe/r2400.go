@@ -21,28 +21,6 @@ var chanPos2400 = func() (p [Bits2400FEC]int) {
 	return p
 }()
 
-func Encode2400(params []uint8) []uint8 {
-	coded := make([]uint8, 0, Bits2400FEC)
-	s := uint8(0)
-	for i := 0; i < prot2400+tailBits; i++ {
-		b := uint8(0)
-		if i < prot2400 {
-			b = params[i] & 1
-		}
-		tr := trans[s][b]
-		coded = append(coded, tr.out>>1, tr.out&1)
-		s = tr.next
-	}
-	for _, b := range params[prot2400:Params2400] {
-		coded = append(coded, b&1)
-	}
-	ch := make([]uint8, Bits2400FEC)
-	for i, b := range coded {
-		ch[chanPos2400[i]] = b
-	}
-	return ch
-}
-
 func Decode2400(ch []uint8) (params []uint8, dist int) {
 	var coded [Bits2400FEC]uint8
 	for i := range coded {

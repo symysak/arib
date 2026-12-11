@@ -185,14 +185,6 @@ func Encode(d []uint8, poly uint16, wc int) []uint8 {
 	return encode(d, DataBits, poly, wc, uSecs, 0)
 }
 
-func EncodeSync(d []uint8, poly uint16, wc int) []uint8 {
-	out := encode(d, SyncDataBits, poly, wc, sSecs, SyncBits)
-	for i := range SyncBits {
-		out[i] = uint8(SyncPattern >> (SyncBits - 1 - i) & 1)
-	}
-	return out
-}
-
 func encode(d []uint8, n int, poly uint16, wc int, secs []section, off int) []uint8 {
 	info := make([]uint8, n+12)
 	copy(info, d)

@@ -77,49 +77,6 @@ func DecodeField(f Format, slot []float32, init int) Field {
 	return fd
 }
 
-func EncodeField(f Format, slot []uint8, info []uint8, init int) {
-	encodeFieldCRC(f, slot, info, init, l1.CRC16(info))
-}
-
-func encodeFieldCRC(f Format, slot []uint8, info []uint8, init int, c uint16) {
-	g := geoms[f]
-	if len(info) != g.info {
-		panic("nonvoice: 情報ビット数が形式と合わない")
-	}
-	b := append(append([]uint8(nil), info...), putBits(nil, int(c), 16)...)
-	b = append(b, 0, 0, 0, 0, 0)
-	y := l1.Encode(b)
-	n := g.rows * g.cols
-	tx := make([]uint8, n)
-	for i := 0; i < n; i++ {
-		tx[i] = y[(i%g.rows)*g.cols+i/g.rows]
-	}
-	pn := l1.PN(init, n)
-	k := 0
-	for _, r := range g.rg {
-		for i := r[0]; i < r[1]; i++ {
-			slot[i] = tx[k] ^ pn[k]
-			k++
-		}
-	}
-}
-
-func BuildSlot(f Format, slotNum, ci, cc int, info []uint8, init int) []uint8 {
-	slot := make([]uint8, l1.SlotBits)
-	sw := l1.SW20[slotNum&3]
-	if f.Up() {
-		putWord(slot, l1.UpSWPos, 20, sw^0xFFFFF)
-		putWord(slot, l1.UpSWEnd+2, 6, uint32(cc))
-	} else {
-		putWord(slot, 6, 2, 0b10)
-		putWord(slot, l1.SWPos, 20, sw)
-		putWord(slot, l1.SWEnd, 2, uint32(ci))
-		putWord(slot, l1.SWEnd+2, 6, uint32(cc))
-	}
-	EncodeField(f, slot, info, init)
-	return slot
-}
-
 func SoftFromHard(hard []uint8) []float32 {
 	out := make([]float32, len(hard))
 	for i, b := range hard {
@@ -146,12 +103,6 @@ func putBits(dst []uint8, v, n int) []uint8 {
 		dst = append(dst, uint8(v>>i&1))
 	}
 	return dst
-}
-
-func putWord(slot []uint8, pos, n int, v uint32) {
-	for i := 0; i < n; i++ {
-		slot[pos+i] = uint8(v >> (n - 1 - i) & 1)
-	}
 }
 
 func allZero(b []uint8) bool {
